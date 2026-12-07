@@ -7,9 +7,11 @@
     "check": "tsc --noEmit -p tsconfig.json",
     "regtest": "node scripts/regtest.mjs",
     "spike": "node --import tsx --test --test-concurrency=1 spike/*.test.ts",
-    "test": "node --import tsx --test packages/core/test/unit.test.ts apps/web/test/unit.test.ts",
+    "test": "node --import tsx --test packages/core/test/unit.test.ts apps/web/test/unit.test.ts apps/maker/test/*.test.ts",
     "e2e": "node --import tsx --test --test-concurrency=1 packages/core/test/*.regtest.test.ts apps/striker/test/*.test.ts && npm run e2e -w apps/web",
-    "dev": "node --import tsx scripts/dev.ts"
+    "dev": "node --import tsx scripts/dev.ts",
+    "maker:preview": "MAKER_MODE=observe node --import tsx apps/maker/src/main.ts",
+    "test:maker:fork": "node --import tsx --test --test-concurrency=1 apps/maker/test/*.fork.ts"
   },
   "dependencies": {
     "@arkade-os/sdk": "0.5.6",
