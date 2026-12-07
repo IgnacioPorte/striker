@@ -164,7 +164,7 @@ export async function startStack(o: StackOptions): Promise<Stack> {
     }, o.quiet));
     const info = await waitFor(async () => (await fetch(`${url}/v1/info`)).json() as Promise<InfoResponse>, 'Striker up', 60_000);
     children.push(runChild('maker', 'apps/maker/src/main.ts', {
-      ...netEnv(), STRIKER_URL: url, MAKER_DATA: path.join(data, 'maker'), MAKER_SECRET: hex(keyOf(`${o.name}-maker`)),
+      ...netEnv(), MAKER_MODE: 'reference', STRIKER_URL: url, MAKER_DATA: path.join(data, 'maker'), MAKER_SECRET: hex(keyOf(`${o.name}-maker`)),
       ...(o.fixedPrice !== undefined ? { FIXED_PRICE: String(o.fixedPrice) } : {}),
       // A fresh offer per run, so earlier runs' quotes and coins don't interfere.
       EPOCH: String(Date.now()),

@@ -44,7 +44,7 @@ test('striker renews offer covenants', { timeout: 600_000 }, async t => {
   }));
   await waitFor(async () => { try { return await api('/v1/info'); } catch { return undefined; } }, 'striker up', 60_000);
   children.push(run('maker', 'apps/maker/src/main.ts', {
-    STRIKER_URL: URL_, MAKER_DATA: path.join(data, 'maker'), MAKER_SECRET: hex(secret(210)), FIXED_PRICE: '100000', EPOCH: String(Date.now()),
+    MAKER_MODE: 'reference', STRIKER_URL: URL_, MAKER_DATA: path.join(data, 'maker'), MAKER_SECRET: hex(secret(210)), FIXED_PRICE: '100000', EPOCH: String(Date.now()),
     OFFER_SATS: '1000000', OFFER_ASSET: String(1_000n * USD),
   }));
   const book = await waitFor(async () => { const b = await api<BookSnapshot>('/v1/book'); return b.asks.length && b.bids.length ? b : undefined; }, 'maker quotes', 60_000);
