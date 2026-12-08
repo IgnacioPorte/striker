@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "noEmit": true, "allowImportingTsExtensions": true },
+  "include": ["spike/**/*.ts", "scripts/**/*.ts", "packages/*/src/**/*.ts", "packages/*/test/**/*.ts", "apps/striker/**/*.ts", "apps/maker/**/*.ts", "apps/web/e2e/**/*.ts", "apps/web/test/**/*.ts", "apps/web/playwright.config.ts"]
+}
