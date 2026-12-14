@@ -1060,6 +1060,7 @@ pub fn build_round(
         groups[g].inputs.push(AssetInput {
             input_index: u16::try_from(vin).context("input index")?,
             amount,
+            intent_txid: None,
         });
     }
     for (g, vout, amount) in asset_outs {

@@ -13,9 +13,6 @@ bitcoin = { version = "=0.32.102", features = ["base64", "rand-std"] }
 chacha20 = "=0.10.2"
 futures = "=0.3.34"
 hex = "=0.4.3"
-# secp256k1 0.33, already in the tree through ark-core (its `musig`): the aggregate key of a batch
-# tree's cosigners, to check the tree before Striker co-signs a renewal (src/renew/tree.rs).
-musig = { package = "secp256k1", version = "=0.33.1" }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 # Striker's Postgres store (src/store.rs; schema in migrations/), the maker's sqlx version without

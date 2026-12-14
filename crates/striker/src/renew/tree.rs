@@ -1,5 +1,5 @@
 //! Checks on a batch before Striker co-signs it for a renewal (the TS SDK's `validateVtxoTxGraph`
-//! and `validateBatchRecipients`; rust-sdk PR #310 ports them, not merged at our pinned commit):
+//! and `validateBatchRecipients`):
 //!
 //! - the tree is rooted in output 0 of the commitment transaction;
 //! - every transaction spends one output of its parent, and its outputs add up to that output;
@@ -8,36 +8,24 @@
 //!   cosigners (Striker among them) can move it before expiry;
 //! - a leaf pays the renewed coin: the offer's script, the expected sats, and the offer's asset
 //!   units, per the leaf's asset packet.
-//!
-//! ark-core cannot decode an asset packet, so [`asset_outputs`] reads one (the format of arkd's
-//! `pkg/ark-lib/asset`).
 
 use crate::error::Context;
 use crate::Result;
+use ark_core::asset::packet::Packet;
 use ark_core::asset::AssetId;
-use ark_core::conversions::from_musig_xonly;
-use ark_core::conversions::to_musig_pk;
-use ark_core::extension;
-use ark_core::script::csv_sig_script;
-use ark_core::script::tr_script_pubkey;
+use ark_core::batch::aggregate_cosigner_pk;
+use ark_core::batch::extract_cosigner_pks_from_vtxo_psbt;
+use ark_core::TreeTxOutputScript;
 use ark_core::TxGraph;
-use ark_core::VTXO_COSIGNER_PSBT_KEY;
-use bitcoin::hashes::Hash;
 use bitcoin::key::Secp256k1;
 use bitcoin::secp256k1::PublicKey;
-use bitcoin::taproot::LeafVersion;
-use bitcoin::taproot::TaprootBuilder;
 use bitcoin::Amount;
 use bitcoin::OutPoint;
 use bitcoin::Psbt;
 use bitcoin::ScriptBuf;
 use bitcoin::Sequence;
 use bitcoin::Transaction;
-use bitcoin::Txid;
 use bitcoin::XOnlyPublicKey;
-
-/// The asset packet's extension type (arkd `pkg/ark-lib/asset`).
-const ASSET_PACKET_TYPE: u8 = 0x00;
 
 /// What the batch must pay for the renewal to count.
 pub struct Expected<'a> {
@@ -73,8 +61,7 @@ pub fn check(
         .context("tree: the commitment tx has no batch output")?;
     let root = graph.root();
     let root_txid = root.unsigned_tx.compute_txid();
-    // The operator's sweep leaf (ark-core's `TreeTxOutputScript`, private at our commit).
-    let sweep = csv_sig_script(batch_expiry, operator);
+    let sweep = TreeTxOutputScript::new(batch_expiry, operator);
     let secp = Secp256k1::new();
 
     for (txid, psbt) in &txs {
@@ -112,13 +99,14 @@ pub fn check(
                 spent.value
             )));
         }
-        let cosigners = cosigners(psbt)?;
+        let cosigners = extract_cosigner_pks_from_vtxo_psbt(psbt).context("tree: cosigner keys")?;
         if !cosigners.contains(cosigner) {
             return Err(crate::Error(format!(
                 "tree: Striker is not a cosigner of {txid}"
             )));
         }
-        if spent.script_pubkey != locked_to(&secp, &sweep, &cosigners)? {
+        let aggregate = aggregate_cosigner_pk(&cosigners).context("tree: cosigners' key")?;
+        if spent.script_pubkey != sweep.script_pubkey(&secp, aggregate) {
             return Err(crate::Error(format!(
                 "tree: the output {txid} spends is not locked to its cosigners"
             )));
@@ -153,144 +141,26 @@ pub fn check(
     ))
 }
 
-/// The cosigner keys a tree transaction lists on its input.
-fn cosigners(psbt: &Psbt) -> Result<Vec<PublicKey>> {
-    let input = psbt.inputs.first().context("tree: no input")?;
-    input
-        .unknown
-        .iter()
-        .filter(|(k, _)| k.key.starts_with(&VTXO_COSIGNER_PSBT_KEY))
-        .map(|(_, v)| PublicKey::from_slice(v).context("tree: cosigner key"))
-        .collect()
-}
-
-/// The script of an output only `cosigners` (MuSig2, keys sorted) can spend before the sweep leaf
-/// opens: as `ark_core::batch::sign_batch_tree_tx` derives it.
-fn locked_to(
-    secp: &Secp256k1<bitcoin::secp256k1::All>,
-    sweep: &ScriptBuf,
-    cosigners: &[PublicKey],
-) -> Result<ScriptBuf> {
-    let mut keys: Vec<musig::PublicKey> = cosigners.iter().map(|k| to_musig_pk(*k)).collect();
-    keys.sort_by_key(|k| k.serialize());
-    let refs: Vec<&musig::PublicKey> = keys.iter().collect();
-    let agg = musig::musig::KeyAggCache::new(&refs).agg_pk();
-    let spend = TaprootBuilder::new()
-        .add_leaf_with_ver(0, sweep.clone(), LeafVersion::TapScript)
-        .context("tree: sweep leaf")?
-        .finalize(secp, from_musig_xonly(agg))
-        .map_err(|_| crate::Error::msg("tree: sweep taproot"))?;
-    Ok(tr_script_pubkey(&spend))
-}
-
-/// Every (asset, output index, amount) the transaction's asset packet assigns.
+/// Every (asset, output index, amount) the transaction's asset packet assigns. An issuance (a
+/// group without an asset id) creates a new asset, never the offer's, so it is left out.
 pub fn asset_outputs(tx: &Transaction) -> Result<Vec<(AssetId, u16, u64)>> {
-    let Some(payload) =
-        extension::find_packet_payload(tx, ASSET_PACKET_TYPE).context("asset packet")?
-    else {
+    let Some(packet) = Packet::from_tx(tx).context("asset packet")? else {
         return Ok(vec![]);
     };
-    decode_packet(payload)
+    Ok(outputs_of(&packet))
 }
 
-fn decode_packet(payload: &[u8]) -> Result<Vec<(AssetId, u16, u64)>> {
-    let mut r = Reader(payload);
-    let mut out = vec![];
-    for _ in 0..r.uvarint()? {
-        let presence = r.byte()?;
-        let id = if presence & 0x01 != 0 {
-            Some(r.asset_id()?)
-        } else {
-            None
-        };
-        if presence & 0x02 != 0 {
-            // The control asset: by id, or by group index.
-            match r.byte()? {
-                0x01 => {
-                    r.asset_id()?;
-                }
-                0x02 => {
-                    r.take(2)?;
-                }
-                t => return Err(crate::Error(format!("asset packet: control ref type {t}"))),
-            }
-        }
-        if presence & 0x04 != 0 {
-            for _ in 0..r.uvarint()? {
-                let key = r.uvarint()?;
-                r.take(usize::try_from(key).context("asset packet: metadata")?)?;
-                let value = r.uvarint()?;
-                r.take(usize::try_from(value).context("asset packet: metadata")?)?;
-            }
-        }
-        for _ in 0..r.uvarint()? {
-            match r.byte()? {
-                0x01 => {}
-                0x02 => {
-                    r.take(32)?;
-                }
-                t => return Err(crate::Error(format!("asset packet: input type {t}"))),
-            }
-            r.take(2)?;
-            r.uvarint()?;
-        }
-        for _ in 0..r.uvarint()? {
-            if r.byte()? != 0x01 {
-                return Err(crate::Error::msg("asset packet: output type"));
-            }
-            let vout = u16::from_le_bytes([r.byte()?, r.byte()?]);
-            let amount = r.uvarint()?;
-            // An issuance (no id) creates a new asset: never the offer's.
-            if let Some(id) = id {
-                out.push((id, vout, amount));
-            }
-        }
-    }
-    if !r.0.is_empty() {
-        return Err(crate::Error::msg("asset packet: trailing bytes"));
-    }
-    Ok(out)
-}
-
-struct Reader<'a>(&'a [u8]);
-
-impl<'a> Reader<'a> {
-    fn take(&mut self, n: usize) -> Result<&'a [u8]> {
-        if self.0.len() < n {
-            return Err(crate::Error::msg("asset packet: truncated"));
-        }
-        let (head, tail) = self.0.split_at(n);
-        self.0 = tail;
-        Ok(head)
-    }
-
-    fn byte(&mut self) -> Result<u8> {
-        Ok(self.take(1)?[0])
-    }
-
-    fn uvarint(&mut self) -> Result<u64> {
-        let mut value = 0u64;
-        for shift in (0..64).step_by(7) {
-            let b = self.byte()?;
-            value |= u64::from(b & 0x7f) << shift;
-            if b & 0x80 == 0 {
-                return Ok(value);
-            }
-        }
-        Err(crate::Error::msg("asset packet: varint overflows"))
-    }
-
-    /// txid in display byte order, then the group index (u16 LE).
-    fn asset_id(&mut self) -> Result<AssetId> {
-        let mut txid = [0u8; 32];
-        txid.copy_from_slice(self.take(32)?);
-        txid.reverse();
-        let group_index = u16::from_le_bytes([self.byte()?, self.byte()?]);
-        Ok(AssetId {
-            txid: Txid::from_byte_array(txid),
-            group_index,
+fn outputs_of(packet: &Packet) -> Vec<(AssetId, u16, u64)> {
+    packet
+        .groups
+        .iter()
+        .filter_map(|g| g.asset_id.map(|id| (id, g)))
+        .flat_map(|(id, g)| {
+            g.outputs
+                .iter()
+                .map(move |o| (id, o.output_index, o.amount))
         })
-    }
+        .collect()
 }
 
 #[cfg(test)]
@@ -308,7 +178,7 @@ mod tests {
     }
 
     #[test]
-    fn decodes_what_ark_core_encodes() {
+    fn lists_the_outputs_of_existing_assets() {
         let packet = Packet {
             groups: vec![
                 AssetGroup {
@@ -318,6 +188,7 @@ mod tests {
                     inputs: vec![AssetInput {
                         input_index: 1,
                         amount: 500,
+                        intent_txid: None,
                     }],
                     outputs: vec![
                         AssetOutput {
@@ -342,30 +213,6 @@ mod tests {
                 },
             ],
         };
-        assert_eq!(
-            decode_packet(&packet.encode()).expect("decodes"),
-            vec![(usd(), 0, 300), (usd(), 2, 200)]
-        );
-    }
-
-    #[test]
-    fn refuses_truncated_packets() {
-        let packet = Packet {
-            groups: vec![AssetGroup {
-                asset_id: Some(usd()),
-                control_asset: None,
-                metadata: None,
-                inputs: vec![],
-                outputs: vec![AssetOutput {
-                    output_index: 0,
-                    amount: 1 << 40,
-                }],
-            }],
-        };
-        let bytes = packet.encode();
-        assert!(decode_packet(&bytes[..bytes.len() - 1]).is_err());
-        let mut longer = bytes;
-        longer.push(0);
-        assert!(decode_packet(&longer).is_err());
+        assert_eq!(outputs_of(&packet), vec![(usd(), 0, 300), (usd(), 2, 200)]);
     }
 }

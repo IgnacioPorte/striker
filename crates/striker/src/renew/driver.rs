@@ -361,6 +361,7 @@ impl Driver<'_> {
                         inputs: vec![AssetInput {
                             input_index: 1,
                             amount: t.units,
+                            intent_txid: None,
                         }],
                         outputs: vec![AssetOutput {
                             output_index: 0,
