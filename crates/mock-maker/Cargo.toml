@@ -1,0 +1,27 @@
+[package]
+name = "striker-mock-maker"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "A loopback-only mock of the maker's local API for hedger tests"
+
+[dependencies]
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "tokio", "ws"] }
+bitcoin = { version = "=0.32.102", features = ["rand-std"] }
+hex = "=0.4.3"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+striker-common = { path = "../common" }
+striker-contracts = { path = "../contracts" }
+tokio = { version = "=1.54.1", features = ["macros", "net", "rt-multi-thread", "sync"] }
+
+[dev-dependencies]
+futures = "=0.3.34"
+http-body-util = "=0.1.5"
+hyper = { version = "=1.13.1", default-features = false, features = ["client", "http1"] }
+hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"] }
+tokio = { version = "=1.54.1", features = ["io-util", "process", "time"] }
+tokio-tungstenite = { version = "=0.29.0", default-features = false, features = ["connect"] }
+
+[lints]
+workspace = true

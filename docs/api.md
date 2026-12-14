@@ -8,7 +8,8 @@ described here; both kinds of taker settle in the same transaction.
 
 Status: draft. The Rust Striker (`crates/striker`) serves it for exact-in orders selling sats;
 breaking changes are fine until it ships. Makers (`crates/maker`) rest their offers through it
-(§3.1).
+(§3.1). The separate localhost interface from a maker to its hedger is in
+[Maker local API](maker-api.md).
 
 ## Principles
 
