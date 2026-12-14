@@ -1,5 +1,8 @@
 //! Use the same loopback HTTP and WebSocket interfaces as a separate hedger process.
 
+#[path = "local_api/hedger_restart.rs"]
+mod hedger_restart;
+
 use futures::SinkExt;
 use futures::StreamExt;
 use http_body_util::BodyExt;

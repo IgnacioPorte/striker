@@ -2021,6 +2021,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "striker-hedger"
+version = "0.1.0"
+dependencies = [
+ "futures",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "serde_json",
+ "sqlx",
+ "striker-common",
+ "tokio",
+ "tokio-tungstenite",
+]
+
+[[package]]
 name = "striker-maker"
 version = "0.1.0"
 dependencies = [
@@ -2052,8 +2067,11 @@ dependencies = [
  "hyper-util",
  "serde",
  "serde_json",
+ "sqlx",
  "striker-common",
  "striker-contracts",
+ "striker-hedger",
+ "tempfile",
  "tokio",
  "tokio-tungstenite",
 ]
