@@ -176,6 +176,7 @@ pub async fn submit_and_finalize(
 }
 
 /// An Arkade transaction arkd accepted, not yet finalized.
+#[derive(Clone)]
 pub struct Submitted {
     txid: Txid,
     /// arkd's co-signed checkpoints with ours merged in; none if arkd finalized it already.

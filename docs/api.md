@@ -328,7 +328,9 @@ repeats everything known about the trade, so it stands alone:
   §3, i.e. of the book's `message`), and what the offer holds afterwards (`remaining`).
 - **`submitted`** (arkd accepted the transaction): adds `txid`, the offer's `oldCoin` it spends
   and its `newCoin` (`remaining` is on it).
-- **`settled`**: arkd finalized the transaction; the fill is final. Only now.
+- **`settled`**: arkd finalized the transaction; the fill is final. Only now. If finalizing keeps
+  failing after arkd accepted the transaction, the trade is `settled` when arkd's indexer shows the
+  offer's coin spent by `txid`; a `submitted` trade is never `failed` without that check.
 - **`failed`**: adds `reason`, a stable code, and `message`, for humans:
   `taker_did_not_sign`, `bad_signature` (the round is rebuilt without that taker),
   `coin_spent` (a coin of the round was spent elsewhere; rebuilt without it), `arkd_refused`,

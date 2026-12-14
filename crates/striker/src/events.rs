@@ -172,6 +172,11 @@ pub struct Trade {
 }
 
 impl Trade {
+    /// The offer coin the trade spends.
+    pub fn old_coin(&self) -> OutPoint {
+        self.old_coin
+    }
+
     /// The trade of `offer` in the round whose transaction is `txid`: it moves the offer from
     /// its coin to output `vout`, holding `sats` and `units`.
     pub fn new(offer: &RestingOffer, txid: Txid, vout: u32, sats: u64, units: u64) -> Self {

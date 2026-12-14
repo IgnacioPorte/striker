@@ -64,6 +64,10 @@ const IDLE_POLL: Duration = Duration::from_millis(100);
 /// How long a signed round waits for its trades to reach the event log before it gives up.
 const STORE_SYNC_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// How often a round arkd accepted is finalized before the indexer decides, and the back-off.
+const FINALIZE_ATTEMPTS: u32 = 3;
+const FINALIZE_RETRY: Duration = Duration::from_secs(1);
+
 /// How a dropped order's reason starts when its taker signed wrongly (else it did not sign).
 const BAD_SIGNATURE: &str = "bad signature";
 
@@ -784,7 +788,7 @@ impl Striker {
         )
         .await?;
         self.trades_reached(&mut round.trades, TradeState::Submitted);
-        let txid = ark::finalize(&self.client, submitted).await?;
+        let txid = self.finalize(round, submitted).await?;
         self.trades_reached(&mut round.trades, TradeState::Settled);
         let mut st = lock(&self.state);
         st.round_offers.clear();
@@ -826,6 +830,54 @@ impl Striker {
             self.publish_book(&st.offers, &a);
         }
         Ok(())
+    }
+
+    /// Finalizes a round arkd accepted. arkd has spent the round's coins once it accepted it, so a
+    /// failed finalize is retried and, if it keeps failing, the round counts as settled when the
+    /// indexer shows every offer coin spent by its transaction; only otherwise is it refused.
+    async fn finalize(&self, round: &Round, submitted: ark::Submitted) -> Result<Txid> {
+        let txid = round.ark_tx.unsigned_tx.compute_txid();
+        let mut last = None;
+        for attempt in 0..FINALIZE_ATTEMPTS {
+            if attempt > 0 {
+                tokio::time::sleep(FINALIZE_RETRY * attempt).await;
+            }
+            match ark::finalize(&self.client, submitted.clone()).await {
+                Ok(t) => return Ok(t),
+                Err(e) => {
+                    self.log(format!("{}: arkd finalizeTx failed: {e}", round.id));
+                    last = Some(e);
+                }
+            }
+        }
+        let e = last.unwrap_or_else(|| crate::Error::msg("arkd finalizeTx failed"));
+        let coins: Vec<OutPoint> = round.trades.iter().map(|t| t.old_coin()).collect();
+        if coins.is_empty() {
+            return Err(e);
+        }
+        let found = match self.indexer.vtxos(Query::Outpoints(&coins)).await {
+            Ok(found) => found,
+            Err(ie) => {
+                self.log(format!(
+                    "{}: indexer after a failed finalize: {ie}",
+                    round.id
+                ));
+                return Err(e);
+            }
+        };
+        let spent_by_round = coins.iter().all(|c| {
+            found
+                .iter()
+                .any(|v| v.outpoint == *c && v.is_spent && v.ark_txid == Some(txid))
+        });
+        if spent_by_round {
+            self.log(format!(
+                "{}: finalize failed, but the indexer shows {txid} spent the offers' coins",
+                round.id
+            ));
+            return Ok(txid);
+        }
+        Err(e)
     }
 
     /// Ends a round arkd refused for a reason other than a spent coin: its orders end and its
