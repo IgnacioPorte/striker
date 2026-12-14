@@ -3,6 +3,7 @@ resolver = "2"
 members = [
   "crates/common",
   "crates/contracts",
+  "crates/hedger",
   "crates/maker",
   "crates/mock-maker",
   "crates/striker",
