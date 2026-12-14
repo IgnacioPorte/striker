@@ -7,8 +7,11 @@ use bitcoin::secp256k1::Secp256k1;
 use bitcoin::secp256k1::SecretKey;
 use bitcoin::Network;
 use serde::Deserialize;
+use serde::Serialize;
 use serde_json::json;
 use serde_json::Value;
+use std::collections::HashMap;
+use std::collections::HashSet;
 use striker_common::wire::parse_amount;
 use striker_common::wire::Rate;
 use striker_contracts::loader::Operator;
@@ -22,13 +25,34 @@ use striker_contracts::offer::Side;
 const START_TIME: u64 = 1_800_000_000;
 const SIDE: Side = Side::BuyBtc;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct QuoteUpdate {
+    command_id: String,
     rate: Rate,
     size: String,
     min_fill: String,
     ttl_secs: String,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Rest {
+    #[default]
+    Accepted,
+    Rejected,
+    Unknown,
+}
+
+#[derive(Clone)]
+pub struct QuoteReply {
+    pub quote: Value,
+    pub rest: Rest,
+}
+
+struct QuoteCommand {
+    request: QuoteUpdate,
+    outcome: Result<QuoteReply, ApiError>,
 }
 
 #[derive(Deserialize)]
@@ -60,6 +84,45 @@ impl SignedQuote {
     }
 }
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TradeStep {
+    Submitted,
+    Verified,
+    Failed,
+}
+
+struct PendingTrade {
+    id: String,
+    sats: u64,
+    units: u64,
+    sats_after: u64,
+    units_after: u64,
+    quote: Value,
+    submitted: bool,
+}
+
+impl PendingTrade {
+    fn wire(&self, fixture: &Fixture, state: &str) -> Value {
+        json!({
+            "tradeId": self.id, "offerId": fixture.offer_id, "assetId": fixture.terms.asset,
+            "side": SIDE.function(), "state": state, "quote": self.quote,
+            "sats": self.sats.to_string(), "units": self.units.to_string(),
+        })
+    }
+
+    fn pending_wire(&self, fixture: &Fixture) -> Value {
+        self.wire(
+            fixture,
+            if self.submitted {
+                "submitted"
+            } else {
+                "matched"
+            },
+        )
+    }
+}
+
 pub struct Fixture {
     maker: Keypair,
     terms: QuoteTerms,
@@ -69,6 +132,11 @@ pub struct Fixture {
     sats: u64,
     units: u64,
     quotes: Vec<SignedQuote>,
+    commands: HashMap<String, QuoteCommand>,
+    pub next_rest: Rest,
+    // One fixture offer and one coin: no second match while its current spend is pending.
+    pending: Option<PendingTrade>,
+    trade_ids: HashSet<String>,
     pub trades: Vec<Value>,
 }
 
@@ -106,6 +174,10 @@ impl Fixture {
             sats: 100_000,
             units: 1_000_000,
             quotes: vec![],
+            commands: HashMap::new(),
+            next_rest: Rest::default(),
+            pending: None,
+            trade_ids: HashSet::new(),
             trades: vec![],
         })
     }
@@ -127,16 +199,53 @@ impl Fixture {
             .filter(|q| q.terms.expiry > self.now)
             .map(|q| q.wire(&self.offer_id))
             .collect();
+        let pending: Vec<_> = self
+            .pending
+            .iter()
+            .map(|trade| trade.pending_wire(self))
+            .collect();
         json!({
             "paused": self.paused, "asOf": self.now.to_string(),
-            "outstandingQuotes": outstanding, "pendingTrades": [],
+            "outstandingQuotes": outstanding, "pendingTrades": pending,
+            "verifiedHead": self.trades.last().map(|trade| &trade["cursor"]),
         })
     }
 
-    pub fn quote(&mut self, offer_id: &str, update: QuoteUpdate) -> Result<Value, ApiError> {
+    pub fn quote(&mut self, offer_id: &str, request: QuoteUpdate) -> Result<QuoteReply, ApiError> {
         if offer_id != self.offer_id {
             return Err(ApiError::not_found("unknown_offer", "no such offer"));
         }
+        if request.command_id.is_empty() {
+            return Err(ApiError::bad(
+                "invalid_request",
+                "commandId must not be empty",
+            ));
+        }
+        // This fixture has only one offer, so the offer ID is implicit in the command map.
+        if let Some(command) = self.commands.get(&request.command_id) {
+            if command.request != request {
+                return Err(ApiError::conflict(
+                    "command_conflict",
+                    "commandId is already bound to a different request",
+                ));
+            }
+            return command.outcome.clone();
+        }
+        let outcome = self.sign(&request).map(|quote| QuoteReply {
+            quote,
+            rest: std::mem::take(&mut self.next_rest),
+        });
+        self.commands.insert(
+            request.command_id.clone(),
+            QuoteCommand {
+                request,
+                outcome: outcome.clone(),
+            },
+        );
+        outcome
+    }
+
+    fn sign(&mut self, update: &QuoteUpdate) -> Result<Value, ApiError> {
         if self.paused {
             return Err(ApiError::conflict("paused", "quoting is paused"));
         }
@@ -188,18 +297,20 @@ impl Fixture {
         Ok(self.now)
     }
 
-    pub fn fill(&mut self, fill: Fill, cursor: String) -> Result<Value, ApiError> {
+    fn prepare_match(&self, fill: Fill) -> Result<PendingTrade, ApiError> {
         if fill.trade_id.is_empty() {
             return Err(ApiError::bad("invalid_fill", "tradeId must not be empty"));
         }
-        if self
-            .trades
-            .iter()
-            .any(|trade| trade["tradeId"] == fill.trade_id)
-        {
+        if self.trade_ids.contains(&fill.trade_id) {
             return Err(ApiError::conflict(
                 "duplicate_trade",
                 "tradeId has already been recorded",
+            ));
+        }
+        if self.pending.is_some() {
+            return Err(ApiError::conflict(
+                "offer_busy",
+                "fixture offer already has a pending trade",
             ));
         }
         let q = self
@@ -234,21 +345,72 @@ impl Fixture {
                 "fill does not meet the signed minFill or rate",
             ));
         }
-        self.sats = self
+        let sats_after = self
             .sats
             .checked_add(sats)
             .ok_or_else(|| ApiError::bad("invalid_fill", "remaining sats out of range"))?;
-        self.units = remaining;
-        let trade = json!({
-            "type": "trade", "state": "verified", "tradeId": fill.trade_id, "cursor": cursor,
-            "offerId": self.offer_id, "assetId": self.terms.asset, "side": SIDE.function(),
-            "sats": sats.to_string(), "units": units.to_string(),
-            "quote": q.wire(&self.offer_id),
-            "remaining": {"sats": self.sats.to_string(), "units": self.units.to_string()},
-            "verifiedAt": self.now.to_string(),
-        });
-        self.trades.push(trade.clone());
-        Ok(trade)
+        Ok(PendingTrade {
+            id: fill.trade_id,
+            sats,
+            units,
+            sats_after,
+            units_after: remaining,
+            quote: q.wire(&self.offer_id),
+            submitted: false,
+        })
+    }
+
+    pub fn match_trade(&mut self, fill: Fill) -> Result<Value, ApiError> {
+        let trade = self.prepare_match(fill)?;
+        let response = trade.pending_wire(self);
+        self.trade_ids.insert(trade.id.clone());
+        self.pending = Some(trade);
+        Ok(response)
+    }
+
+    pub fn step(&mut self, id: &str, step: TradeStep, cursor: String) -> Result<Value, ApiError> {
+        let trade = self
+            .pending
+            .as_ref()
+            .filter(|trade| trade.id == id)
+            .ok_or_else(|| ApiError::not_found("unknown_pending_trade", "no such pending trade"))?;
+        if matches!(step, TradeStep::Verified) && !trade.submitted {
+            return Err(ApiError::conflict(
+                "not_submitted",
+                "submit the match before verification",
+            ));
+        }
+        // Under the fixture lock: remove pending, update balances and append exactly once.
+        let mut trade = self.pending.take().expect("checked pending trade");
+        match step {
+            TradeStep::Submitted => {
+                trade.submitted = true;
+                let response = trade.pending_wire(self);
+                self.pending = Some(trade);
+                Ok(response)
+            }
+            TradeStep::Failed => Ok(trade.wire(self, "failed")),
+            TradeStep::Verified => Ok(self.verify(trade, cursor)),
+        }
+    }
+
+    pub fn fill(&mut self, fill: Fill, cursor: String) -> Result<Value, ApiError> {
+        let trade = self.prepare_match(fill)?;
+        self.trade_ids.insert(trade.id.clone());
+        Ok(self.verify(trade, cursor))
+    }
+
+    fn verify(&mut self, trade: PendingTrade, cursor: String) -> Value {
+        self.sats = trade.sats_after;
+        self.units = trade.units_after;
+        let mut event = trade.wire(self, "verified");
+        event["type"] = json!("trade");
+        event["cursor"] = json!(cursor);
+        event["remaining"] =
+            json!({"sats": self.sats.to_string(), "units": self.units.to_string()});
+        event["verifiedAt"] = json!(self.now.to_string());
+        self.trades.push(event.clone());
+        event
     }
 }
 

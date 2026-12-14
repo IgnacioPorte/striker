@@ -61,7 +61,12 @@ impl Mock {
         self.child.kill().await.expect("stop mock maker");
     }
 
-    async fn http(&self, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+    async fn request(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> hyper::Response<hyper::body::Incoming> {
         let tcp = TcpStream::connect(&self.addr).await.expect("connect HTTP");
         let (mut sender, conn) = http1::handshake(TokioIo::new(tcp))
             .await
@@ -76,7 +81,11 @@ impl Mock {
         }
         let body = body.map(|json| json.to_string()).unwrap_or_default();
         let req = req.body(Full::new(Bytes::from(body))).expect("request");
-        let response = sender.send_request(req).await.expect("response");
+        sender.send_request(req).await.expect("response")
+    }
+
+    async fn http(&self, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let response = self.request(method, path, body).await;
         let status = response.status();
         let bytes = response
             .into_body()
@@ -96,6 +105,14 @@ impl Mock {
         let (status, response) = self.http(method, path, body).await;
         assert_eq!(status, StatusCode::OK, "{path}: {response}");
         response
+    }
+
+    async fn accepted_quote(&self, path: &str, command_id: &str, rate: &str) -> Value {
+        let reply = self
+            .ok(Method::POST, path, Some(command(command_id, rate)))
+            .await;
+        assert_eq!(reply["rest"], "accepted");
+        reply["quote"].clone()
     }
 
     async fn socket(&self, topics: Value, since: Option<&Value>) -> Socket {
@@ -129,8 +146,8 @@ async fn recv(socket: &mut Socket) -> Value {
     serde_json::from_str(frame.to_text().expect("text frame")).expect("WebSocket JSON")
 }
 
-fn quote(rate: &str) -> Value {
-    json!({"rate": {"num": rate, "den": "100"}, "size": "10000", "minFill": "2000", "ttlSecs": "3"})
+fn command(id: &str, rate: &str) -> Value {
+    json!({"commandId": id, "rate": {"num": rate, "den": "100"}, "size": "10000", "minFill": "2000", "ttlSecs": "3"})
 }
 
 fn fill(trade_id: &str, quote: &Value, sats: &str) -> Value {
@@ -145,13 +162,15 @@ async fn replacement_keeps_quote_a_identity_on_live_delivery_and_replay() {
         let offer = &inventory["offers"][0];
         let id = offer["offerId"].as_str().expect("offer ID");
         let path = format!("/v1/quotes/{id}");
-        let a = mock.ok(Method::POST, &path, Some(quote("1"))).await;
-        let (status, error) = mock.http(Method::POST, &path, Some(quote("2"))).await;
+        let a = mock.accepted_quote(&path, "a", "1").await;
+        let (status, error) = mock
+            .http(Method::POST, &path, Some(command("stale-b", "2")))
+            .await;
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(error["error"]["code"], "stale_quote");
         mock.ok(Method::POST, "/mock/advance", Some(json!({"seconds": "1"})))
             .await;
-        let b = mock.ok(Method::POST, &path, Some(quote("2"))).await;
+        let b = mock.accepted_quote(&path, "b", "2").await;
         assert_ne!(a["quoteId"], b["quoteId"]);
         assert_eq!(a["expiry"], "1800000003");
         assert_eq!(b["expiry"], "1800000004");
@@ -161,6 +180,10 @@ async fn replacement_keeps_quote_a_identity_on_live_delivery_and_replay() {
 
         let topic = format!("offer:{id}");
         let mut live = mock.subscribe(json!(["trades", topic]), None).await;
+        assert_eq!(
+            recv(&mut live).await,
+            json!({"type": "replayComplete", "cursor": null})
+        );
         let (status, error) = mock
             .http(
                 Method::POST,
@@ -204,9 +227,17 @@ async fn replacement_keeps_quote_a_identity_on_live_delivery_and_replay() {
         let mut replay = mock.subscribe(json!(["trades"]), None).await;
         assert_eq!(recv(&mut replay).await, trade);
         assert_eq!(recv(&mut replay).await, missed);
+        assert_eq!(
+            recv(&mut replay).await,
+            json!({"type": "replayComplete", "cursor": missed["cursor"]})
+        );
         // A client that had checkpointed A gets only the events strictly after A's cursor.
         let mut after_a = mock.subscribe(json!([topic]), Some(&trade["cursor"])).await;
         assert_eq!(recv(&mut after_a).await, missed);
+        assert_eq!(
+            recv(&mut after_a).await,
+            json!({"type": "replayComplete", "cursor": missed["cursor"]})
+        );
         let next = mock
             .ok(
                 Method::POST,
@@ -218,7 +249,7 @@ async fn replacement_keeps_quote_a_identity_on_live_delivery_and_replay() {
         assert_eq!(recv(&mut replay).await, next);
 
         let restarted = Mock::start().await;
-        let fresh_a = restarted.ok(Method::POST, &path, Some(quote("1"))).await;
+        let fresh_a = restarted.accepted_quote(&path, "a", "1").await;
         assert_eq!(fresh_a, a, "fresh fixtures sign the same A");
         // Give the new stream an event at A's old position, so an implementation that only
         // checks the position (not the stream identity) would incorrectly accept the cursor.
@@ -254,25 +285,27 @@ async fn pause_blocks_new_quotes_but_keeps_old_quote_fillable_until_expiry() {
         let before = mock.ok(Method::GET, "/v1/inventory", None).await;
         let id = before["offers"][0]["offerId"].as_str().expect("offer id");
         let path = format!("/v1/quotes/{id}");
-        let a = mock.ok(Method::POST, &path, Some(quote("1"))).await;
+        let a = mock.accepted_quote(&path, "a", "1").await;
         assert_eq!(
             mock.ok(Method::POST, "/v1/pause", None).await,
             json!({"paused": true})
         );
         mock.ok(Method::POST, "/mock/advance", Some(json!({"seconds": "2"})))
             .await;
-        let (status, blocked) = mock.http(Method::POST, &path, Some(quote("2"))).await;
+        let paused_command = command("paused-b", "2");
+        let (status, blocked) = mock.http(Method::POST, &path, Some(paused_command.clone())).await;
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(blocked["error"]["code"], "paused");
         let exposure = mock.ok(Method::GET, "/v1/exposure", None).await;
         assert_eq!(
             exposure,
             json!({
-                "paused": true, "asOf": "1800000002", "outstandingQuotes": [a], "pendingTrades": [],
+                "paused": true, "asOf": "1800000002", "outstandingQuotes": [a], "pendingTrades": [], "verifiedHead": null,
             })
         );
 
         let mut live = mock.subscribe(json!(["trades"]), None).await;
+        assert_eq!(recv(&mut live).await, json!({"type": "replayComplete", "cursor": null}));
         mock.ok(
             Method::POST,
             "/mock/fill",
@@ -286,7 +319,9 @@ async fn pause_blocks_new_quotes_but_keeps_old_quote_fillable_until_expiry() {
         assert_eq!(after["wallet"], before["wallet"]);
         assert_eq!(after["offers"][0]["sats"], "100020");
         assert_eq!(after["offers"][0]["units"], "998000");
-        assert_eq!(mock.ok(Method::GET, "/v1/exposure", None).await, exposure);
+        let mut filled_exposure = exposure;
+        filled_exposure["verifiedHead"] = trade["cursor"].clone();
+        assert_eq!(mock.ok(Method::GET, "/v1/exposure", None).await, filled_exposure);
 
         mock.ok(Method::POST, "/mock/advance", Some(json!({"seconds": "1"})))
             .await;
@@ -294,7 +329,7 @@ async fn pause_blocks_new_quotes_but_keeps_old_quote_fillable_until_expiry() {
         assert_eq!(
             expired,
             json!({
-                "paused": true, "asOf": a["expiry"], "outstandingQuotes": [], "pendingTrades": [],
+                "paused": true, "asOf": a["expiry"], "outstandingQuotes": [], "pendingTrades": [], "verifiedHead": trade["cursor"],
             })
         );
         let (status, error) = mock
@@ -305,6 +340,7 @@ async fn pause_blocks_new_quotes_but_keeps_old_quote_fillable_until_expiry() {
         assert_eq!(mock.ok(Method::GET, "/v1/inventory", None).await, after);
         let mut replay = mock.subscribe(json!(["trades"]), None).await;
         assert_eq!(recv(&mut replay).await, trade);
+        assert_eq!(recv(&mut replay).await, json!({"type": "replayComplete", "cursor": trade["cursor"]}));
 
         assert_eq!(
             mock.ok(Method::POST, "/v1/resume", None).await,
@@ -314,7 +350,8 @@ async fn pause_blocks_new_quotes_but_keeps_old_quote_fillable_until_expiry() {
             mock.ok(Method::GET, "/v1/exposure", None).await["outstandingQuotes"],
             json!([])
         );
-        let b = mock.ok(Method::POST, &path, Some(quote("2"))).await;
+        assert_eq!(mock.http(Method::POST, &path, Some(paused_command)).await, (StatusCode::CONFLICT, blocked));
+        let b = mock.accepted_quote(&path, "b", "2").await;
         assert_eq!(
             mock.ok(Method::GET, "/v1/exposure", None).await["outstandingQuotes"],
             json!([b])
@@ -331,6 +368,184 @@ async fn pause_blocks_new_quotes_but_keeps_old_quote_fillable_until_expiry() {
     })
     .await
     .expect("pause and expiry completed before deadline");
+}
+
+#[tokio::test]
+async fn lost_quote_reply_reuses_original_signature_and_outcome() {
+    tokio::time::timeout(DEADLINE, async {
+        let mock = Mock::start().await;
+        let inventory = mock.ok(Method::GET, "/v1/inventory", None).await;
+        let id = inventory["offers"][0]["offerId"]
+            .as_str()
+            .expect("offer ID");
+        let path = format!("/v1/quotes/{id}");
+        let request = command("lost-a", "1");
+        // Drop the reply without consuming the outcome or signature.
+        drop(
+            mock.request(Method::POST, &path, Some(request.clone()))
+                .await,
+        );
+        let signed = mock.ok(Method::GET, "/v1/exposure", None).await;
+        mock.ok(Method::POST, "/mock/advance", Some(json!({"seconds": "1"})))
+            .await;
+        let (status, recovered) = mock.http(Method::POST, &path, Some(request)).await;
+        assert_eq!(status, StatusCode::OK, "{recovered}");
+        assert_eq!(recovered["rest"], "accepted");
+        assert_eq!(recovered["quote"], signed["outstandingQuotes"][0]);
+        assert_eq!(recovered["quote"]["expiry"], "1800000003");
+        let (status, conflict) = mock
+            .http(Method::POST, &path, Some(command("lost-a", "2")))
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(conflict["error"]["code"], "command_conflict");
+        assert_eq!(
+            mock.ok(Method::GET, "/v1/exposure", None).await["outstandingQuotes"],
+            json!([recovered["quote"]])
+        );
+
+        for (rest, status, code) in [
+            ("unknown", StatusCode::SERVICE_UNAVAILABLE, "rest_unknown"),
+            ("rejected", StatusCode::BAD_GATEWAY, "rest_rejected"),
+        ] {
+            mock.ok(Method::POST, "/mock/next-rest", Some(json!({"rest": rest})))
+                .await;
+            let request = command(rest, "2");
+            let (actual, response) = mock.http(Method::POST, &path, Some(request.clone())).await;
+            assert_eq!(actual, status);
+            assert_eq!(response["rest"], rest);
+            assert_eq!(response["error"]["code"], code);
+            let quotes = mock.ok(Method::GET, "/v1/exposure", None).await;
+            assert_eq!(
+                quotes["outstandingQuotes"]
+                    .as_array()
+                    .expect("quotes")
+                    .last(),
+                Some(&response["quote"])
+            );
+            mock.ok(Method::POST, "/mock/advance", Some(json!({"seconds": "1"})))
+                .await;
+            assert_eq!(
+                mock.http(Method::POST, &path, Some(request)).await,
+                (status, response)
+            );
+            let quotes = quotes["outstandingQuotes"].as_array().expect("quotes");
+            let still_outstanding = if rest == "rejected" {
+                &quotes[1..]
+            } else {
+                quotes
+            };
+            assert_eq!(
+                mock.ok(Method::GET, "/v1/exposure", None).await["outstandingQuotes"],
+                json!(still_outstanding)
+            );
+        }
+        mock.stop().await;
+    })
+    .await
+    .expect("command recovery completed before deadline");
+}
+
+#[tokio::test]
+async fn replay_signals_captured_head_before_live_delivery_even_when_empty() {
+    tokio::time::timeout(DEADLINE, async {
+        let mock = Mock::start().await;
+        let inventory = mock.ok(Method::GET, "/v1/inventory", None).await;
+        let id = inventory["offers"][0]["offerId"]
+            .as_str()
+            .expect("offer ID");
+        let path = format!("/v1/quotes/{id}");
+        let reply = mock.ok(Method::POST, &path, Some(command("a", "1"))).await;
+        let a = &reply["quote"];
+        let mut live = mock.subscribe(json!(["trades"]), None).await;
+        // Append after the acknowledgement, without first reading the replay marker.
+        let trade = mock
+            .ok(Method::POST, "/mock/fill", Some(fill("live-a", a, "21")))
+            .await;
+        assert_eq!(
+            recv(&mut live).await,
+            json!({"type": "replayComplete", "cursor": null})
+        );
+        assert_eq!(recv(&mut live).await, trade);
+        let mut replay = mock.subscribe(json!(["trades"]), None).await;
+        let next = mock
+            .ok(Method::POST, "/mock/fill", Some(fill("live-b", a, "22")))
+            .await;
+        assert_eq!(recv(&mut replay).await, trade);
+        assert_eq!(
+            recv(&mut replay).await,
+            json!({"type": "replayComplete", "cursor": trade["cursor"]})
+        );
+        assert_eq!(recv(&mut replay).await, next);
+        let mut at_head = mock
+            .subscribe(json!(["trades"]), Some(&next["cursor"]))
+            .await;
+        assert_eq!(
+            recv(&mut at_head).await,
+            json!({"type": "replayComplete", "cursor": next["cursor"]})
+        );
+        mock.stop().await;
+    })
+    .await
+    .expect("replay completed before deadline");
+}
+
+#[tokio::test]
+async fn pending_exposure_outlasts_quote_and_resolves_once() {
+    tokio::time::timeout(DEADLINE, async {
+        for (terminal, submit) in [("verified", true), ("failed", false)] {
+            let mock = Mock::start().await;
+            let inventory = mock.ok(Method::GET, "/v1/inventory", None).await;
+            let offer = &inventory["offers"][0];
+            let id = offer["offerId"].as_str().expect("offer ID");
+            let path = format!("/v1/quotes/{id}");
+            let reply = mock.ok(Method::POST, &path, Some(command("a", "1"))).await;
+            let a = &reply["quote"];
+            mock.ok(Method::POST, "/v1/pause", None).await;
+            let trade_path = "/mock/trades/pending-a";
+            let mut expected = json!({
+                "tradeId": "pending-a", "offerId": id, "assetId": offer["assetId"], "side": "buyBtc",
+                "sats": "21", "units": "2000", "state": "matched", "quote": a,
+            });
+            assert_eq!(mock.ok(Method::POST, "/mock/match", Some(fill("pending-a", a, "21"))).await, expected);
+            let (status, premature) = mock.http(Method::POST, trade_path, Some(json!({"state": "verified"}))).await;
+            assert_eq!(status, StatusCode::CONFLICT);
+            assert_eq!(premature["error"]["code"], "not_submitted");
+            if submit {
+                expected["state"] = json!("submitted");
+                assert_eq!(mock.ok(Method::POST, trade_path, Some(json!({"state": "submitted"}))).await, expected);
+            }
+            mock.ok(Method::POST, "/mock/advance", Some(json!({"seconds": "4"}))).await;
+            let exposure = mock.ok(Method::GET, "/v1/exposure", None).await;
+            assert_eq!(exposure, json!({"paused": true, "asOf": "1800000004", "outstandingQuotes": [], "pendingTrades": [expected], "verifiedHead": null}));
+            assert_eq!(mock.ok(Method::GET, "/v1/inventory", None).await, inventory);
+            let mut socket = mock.subscribe(json!(["trades"]), None).await;
+            assert_eq!(recv(&mut socket).await, json!({"type": "replayComplete", "cursor": null}));
+            let result = mock.ok(Method::POST, trade_path, Some(json!({"state": terminal}))).await;
+            assert_eq!(result["state"], terminal);
+            assert_eq!(result["tradeId"], "pending-a");
+            let (status, repeated) = mock.http(Method::POST, trade_path, Some(json!({"state": terminal}))).await;
+            assert_eq!(status, StatusCode::NOT_FOUND);
+            assert_eq!(repeated["error"]["code"], "unknown_pending_trade");
+            let exposure = mock.ok(Method::GET, "/v1/exposure", None).await;
+            assert_eq!(exposure["pendingTrades"], json!([]));
+            let mut replay = mock.subscribe(json!(["trades"]), None).await;
+            let after = mock.ok(Method::GET, "/v1/inventory", None).await;
+            if terminal == "verified" {
+                assert_eq!(result["quote"], *a);
+                assert_eq!(result["verifiedAt"], "1800000004");
+                assert_eq!(recv(&mut socket).await, result);
+                assert_eq!(recv(&mut replay).await, result);
+                assert_eq!(exposure["verifiedHead"], result["cursor"]);
+                assert_eq!(after["offers"][0]["sats"], "100021");
+                assert_eq!(after["offers"][0]["units"], "998000");
+            } else {
+                assert_eq!(exposure["verifiedHead"], Value::Null);
+                assert_eq!(after, inventory);
+            }
+            assert_eq!(recv(&mut replay).await, json!({"type": "replayComplete", "cursor": exposure["verifiedHead"]}));
+            mock.stop().await;
+        }
+    }).await.expect("pending trade resolution completed before deadline");
 }
 
 #[test]

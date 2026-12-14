@@ -16,6 +16,7 @@ amounts are Arkade base units and BTC amounts are sats. `assetId` is an Arkade a
 
 ```json
 {
+  "commandId": "quote-a",
   "rate": { "num": "1", "den": "100" },
   "size": "10000",
   "minFill": "2000",
@@ -30,49 +31,71 @@ the signed `floor` (`remaining units at signing - size`), the minimum asset bala
 covenant must retain. Fills consume the units above that floor, so each successive fill can use
 less of the original size. Quotes on one offer share its liquidity; their sizes are not additive.
 
-`200` returns the signed quote reference. For example, with 1,000,000 units on the offer and
-mock time `1800000000`, it returns quote A (`<offer-script>` and `<signature-a>` stand for hex):
+`200` acknowledges that Striker accepted **this exact signature**. It does not guarantee the
+quote is still on the book, current, or unexpired. The mock simulates acceptance by default;
+it does not submit anything. For example, with 1,000,000 units on the offer and mock time
+`1800000000`, it returns quote A (`<offer-script>` and `<signature-a>` stand for hex):
 
 ```json
 {
-  "offerId": "<offer-script>",
-  "quoteId": "<signature-a>",
-  "side": "buyBtc",
-  "rate": { "num": "1", "den": "100" },
-  "floor": "990000",
-  "minFill": "2000",
-  "expiry": "1800000003"
+  "rest": "accepted",
+  "quote": {
+    "offerId": "<offer-script>",
+    "quoteId": "<signature-a>",
+    "side": "buyBtc",
+    "rate": { "num": "1", "den": "100" },
+    "floor": "990000",
+    "minFill": "2000",
+    "expiry": "1800000003"
+  }
 }
 ```
+
+Set a new, nonempty `commandId` for each intended update. For a known offer the maker binds
+that ID to the decoded request and its outcome, including rejections before signing. On a
+lost response, retry the same ID **on the same offer with the same payload**. The maker
+returns or reconciles the original outcome and, if signed, the original signature and expiry;
+it must not sign again, even if time advanced, the maker is paused, or another quote replaced
+it. Reusing an ID with different terms returns `409 command_conflict`. A new ID is a new
+instruction, not a retry. Serialize new instructions for an offer: the ID is not an ordering
+mechanism. The real maker must keep this binding and the original signature across ordinary
+restarts, recording it before submitting the signed quote to Striker.
 
 `quoteId` is the lowercase 64-byte Schnorr signature, also the identity used by the current
 maker store to mark a signed quote accepted. The mock signs with the shared `striker/quote/v2`
 encoding and a deterministic test key. The signed `expiry` doubles as the quote's revision:
 it must advance strictly for each asset. It is not a trade ID or cursor. The mock rejects a
 command whose `now + ttlSecs` is not later than the last signed expiry (`409 stale_quote`),
-rather than silently lengthening the requested risk window. A retry is not necessarily a no-op.
+rather than silently lengthening the requested risk window.
 
-For example, advance one second and request rate `2/100` with the same lifetime. The new quote
-B has a different `quoteId` and expiry `1800000004`. B supersedes A for new quoting, but does
+For example, advance one second and request rate `2/100` with `commandId: "quote-b"` and the
+same lifetime. The new quote B has a different `quoteId` and expiry `1800000004`. B supersedes A for new quoting, but does
 not invalidate A. A can still be used for a fill before expiry, and that trade always names A
 even if B would have rejected its price.
 
-`POST /v1/pause` and `POST /v1/resume` have empty request bodies and return `200` with
-`{"paused":true}` or `{"paused":false}` respectively. Both are idempotent. While paused,
-quote updates return `409 paused`. Pause does not revoke any signature, withdraw liquidity,
-stop fills against valid old quotes, or stop delivery of verified trades. Resume permits the
-next explicit quote command; it does not sign anything itself. This mock has no automatic
-refresh.
+HTTP command errors use `{ "error": { "code": "…", "message": "…" } }`. A pre-sign
+rejection has no `quote` or `rest`: examples include `404 unknown_offer`, `409 paused`,
+`409 stale_quote`, and `400 invalid_request`, `invalid_amount`, or `invalid_quote`. If the
+maker signed but Striker rejected it (`502 rest_rejected`) or acknowledgement is uncertain
+(`503 rest_unknown`), the error response also contains `quote` and `rest` (`rejected` or
+`unknown` respectively). Neither establishes that the signature is unusable. Both signatures
+remain in exposure through expiry. A real maker may learn a previously unknown outcome later;
+the mock returns the scripted outcome unchanged on retry.
 
-HTTP command errors use `{ "error": { "code": "…", "message": "…" } }`. For quotes,
-`404 unknown_offer` means the offer does not exist, and `400 invalid_request`, `invalid_amount`,
-or `invalid_quote` means the input cannot be used (including `minFill > size` or size above the
-offer balance).
+`POST /v1/pause` and `POST /v1/resume` have empty request bodies and return `200` with
+`{"paused":true}` or `{"paused":false}` respectively on success. Both are idempotent. A
+pause acknowledgement is a barrier for **all** new signing, including HTTP commands, refresh,
+config reload, and startup. While paused, a new quote command returns `409 paused`. Reading an
+old command outcome does not sign again. Already signed or in-flight signatures remain risk;
+pause does not withdraw liquidity, block their valid fills, or stop verification or trade
+delivery. The real maker must preserve the barrier across ordinary restarts or start paused.
+Resume permits the next explicit quote command; it does not sign itself and must not clear an
+unresolved verification dispute. The mock has no automatic refresh or dispute workflow.
 
 ## Inventory and exposure
 
-`GET /v1/inventory` returns wallet balances separately from offer balances. Before the example
-fill the mock returns:
+`GET /v1/inventory` returns wallet balances separately from actual remaining offer balances,
+without subtracting pending projected deltas. Before the example fill the mock returns:
 
 ```json
 {
@@ -96,8 +119,9 @@ fill the mock returns:
 }
 ```
 
-`GET /v1/exposure` returns the pause flag, snapshot time, all outstanding signed quote
-references in signing order, and pending trades. For example, paused with just A signed:
+`GET /v1/exposure` returns the pause flag, snapshot time, outstanding signed quotes in signing
+order, pending trades, and `verifiedHead` (the verified journal head at the same snapshot, or
+`null` if empty). For example, paused with just A signed:
 
 ```json
 {
@@ -114,17 +138,31 @@ references in signing order, and pending trades. For example, paused with just A
       "expiry": "1800000003"
     }
   ],
-  "pendingTrades": []
+  "pendingTrades": [],
+  "verifiedHead": null
 }
 ```
 
-Both A and B would be listed while unexpired, including after pause. A stops appearing (and
-can no longer be filled) at `asOf >= 1800000003`. The snapshot is conservative: a still-valid
-quote may have insufficient remaining liquidity to fill. Expiry ends quote exposure, not
-exposure from trades already in flight or verified fills the hedger has not hedged. Pending
-trades are proposed to include `tradeId`, `offerId`, `assetId`, `side`, `sats`, `units`, `quote`,
-and `state` (`matched` or `submitted`). The mock scripts fills directly as `verified`, so
-`pendingTrades` is always empty here.
+Both A and B would be listed while unexpired, including after pause and regardless of rest
+outcome. At `asOf >= 1800000003` the mock stops listing A and rejects new matches against it.
+This does not erase a previously matched fill or prove arkd cannot still report a spend that
+used A while valid. The snapshot reflects what the maker knows at the read, not proof that
+the indexer has caught up or that there are no unhedged trades.
+
+Each pending trade has `tradeId`, `offerId`, `assetId`, `side`, projected `sats` and `units`,
+the original signed `quote` reference, and `state` (`matched` or `submitted`). Match and
+submission retain the same ID and quote. Pending trades remain visible even after the quote
+expires, including settled fills awaiting verification. Pending deltas are separate from
+inventory, and a live quote and a match against it are not independent pools of liquidity.
+
+Failure releases the pending trade without notifying the verified stream. Verification
+atomically removes the pending row and appends the verified event at a new cursor, so a
+snapshot cannot count the trade as pending once its event is in the journal. Consume the
+journal through `verifiedHead` to account for that handoff; an empty pending list alone is not
+permission to resume. `verifiedAt` may be later than the original expiry. A disputed fill
+must not emit a verified event, silently release risk, or clear the safety stop. Keep its
+exposure pending (normally `submitted`) and quoting stopped until reconciled. The mock covers
+matched and submitted trades and their verified/failed outcomes, not disputes.
 
 ## Verified trades and reconnect
 
@@ -140,13 +178,22 @@ and `state` (`matched` or `submitted`). The mock scripts fills directly as `veri
 
 The `trades` topic selects this maker's verified trades. `offer:<offerId>` selects the same
 stream restricted to that offer. Each event is delivered once per subscription even if both
-topics match. A valid subscription receives `{ "type": "subscribed" }`, followed by replay in
-stream order and then live delivery, with no gap between them. Omit `since` (or pass `null`) to
-replay from the start; a supplied cursor is **exclusive**. Cursors are opaque and global to
-this maker's stream, not per topic. Reuse a checkpoint for the same subscriptions; if adding a
-topic requires its older history, replay from the start. An invalid or foreign cursor produces
+topics match. A valid subscription receives, in order:
+
+1. `{ "type": "subscribed" }`, acknowledging the subscription, **not** readiness to resume.
+2. Replay in stream order up to the journal head captured before that acknowledgement.
+3. `{ "type": "replayComplete", "cursor": "<captured-head>" }`, followed by live events strictly
+   after that head. The marker is sent even if there were no replayed events. Its `cursor` is
+   `null` for an empty journal, or the captured global head even if no replay event matched a
+   topic. Appends during replay appear after the marker, without a gap.
+
+Omit `since` (or pass `null`) to replay from the start; a supplied cursor is **exclusive**.
+Cursors are opaque and global to this maker's verified stream, not per topic and not the
+upstream Striker cursor. Reuse a checkpoint for the same subscriptions; if adding a topic
+requires older history, replay from the start with the deduplication ledger intact and only
+when continuity is known. An invalid or foreign cursor produces
 `{ "type": "error", "error": { "code": "invalid_cursor", "message": "…" } }` and closes
-the socket. A client must handle this explicitly rather than silently skipping history.
+the socket without an acknowledgement or replay marker.
 
 Here is the verified trade that sold 2,000 units for 21 sats using A after B was signed. It
 meets A's 20-sat minimum, not B's 40-sat minimum:
@@ -179,37 +226,61 @@ meets A's 20-sat minimum, not B's 40-sat minimum:
 If the client disconnects before checkpointing `fill-a`, subscribing again from its previous
 cursor (or from the start) delivers the same event, with the same `tradeId`, cursor, A quote,
 amounts and verification time. Reconnecting with `since` set to that event's cursor skips A and
-delivers only later events. Replay does not re-check the quote against the current time. The
-hedger must use the stable `tradeId` to deduplicate and durably record the hedge obligation
-before advancing its cursor. Replay alone cannot guarantee an exactly-once external hedge.
+delivers only later events. Replay does not re-check the quote against the current time.
+
+One immutable `tradeId` identifies one offer fill within a maker's durable history, not one
+taker, quote, delivery position, or entire multi-offer transaction. Distinct partial fills
+against the same quote get different IDs. If arkd reconciliation and a Striker report find
+the same fill, the real maker must use the same ID, first verification time, original quote
+and actual amounts. IDs and the local verified journal must survive ordinary maker restarts.
+The hedger must atomically record or deduplicate each obligation by maker and `tradeId` in the
+same durable transaction that checkpoints delivery. It must reconcile an external hedge with
+an unknown outcome, not send it again merely because a fill was replayed.
+
+On `invalid_cursor` or any uncertainty about continuity, keep quoting paused and retain the
+existing checkpoint and deduplication ledger. Replay from the start with that ledger only when
+the client can establish it is the same maker and the verified history covers the missing
+interval. If a database reset, switch, or pruned interval prevents that proof, reconcile history
+before resuming. Inventory is not a trade history. A `replayComplete` marker proves catch-up to
+that head within the current journal, not continuity with a lost journal or that hedges are
+complete. Neither a quiet socket nor an empty exposure snapshot proves it is safe to resume.
 
 ## Run and script the mock
 
 ```sh
 cargo run -p striker-mock-maker -- 127.0.0.1:8081
-# Or run the two complete loopback scenarios and the bind check:
+# Or run the loopback contract tests:
 cargo test -p striker-mock-maker --test local_api
 ```
 
 The mock prints a JSON `ready` event with the HTTP `api` base URL. Use port `0` for an ephemeral
 port. It starts with one offer (discover its ID through inventory), no quotes or trades, and a
-manual clock at `1800000000`. Only the following test-driver commands affect time or settlement.
-They are **not** on the proposed real API:
+manual clock at `1800000000`. These deterministic test-driver commands are **not** on the
+proposed real API:
 
 - `POST /mock/advance` with `{"seconds":"1"}` advances the monotonic fixture clock and returns
   `{"now":"1800000001"}`. Wall-clock sleeps do not move it.
-- `POST /mock/fill` with
-  `{"tradeId":"fill-a","quoteId":"<signature-a>","sats":"21","units":"2000"}`
-  applies a synthetic fill to that signed quote, not the latest quote. It updates the offer,
-  returns the event and appends it to the stream. The supplied trade ID must be unique in the
-  fixture. Unknown signatures, expired quotes, reused trade IDs, and amounts outside the signed
-  conditions are rejected without changing balances or emitting an event.
+- `POST /mock/next-rest` with `{"rest":"unknown"}` or `{"rest":"rejected"}` sets the simulated
+  rest outcome for the next newly signed quote only. `{"rest":"accepted"}` restores the default.
+- `POST /mock/match` with
+  `{"tradeId":"fill-a","quoteId":"<signature-a>","sats":"21","units":"2000"}` records a match
+  against that signed quote. The one-offer fixture allows one pending match at a time and
+  does not change actual balances at match or submission. Trade IDs must be unique within the
+  fixture, even after failure. New matches reject unknown or expired signatures and amounts
+  outside the signed conditions.
+- `POST /mock/trades/fill-a` with `{"state":"submitted"}` advances that match. Use
+  `{"state":"verified"}` after submission to apply the fill and append the event, or
+  `{"state":"failed"}` from either pending state to release it without a verified event.
+  Expiry is checked at match, not at resolution. The response is the resulting trade record.
+- `POST /mock/fill` with the same body as `/mock/match` is a shortcut that records a valid new
+  match and verifies it immediately, returning the event.
 - `POST /mock/disconnect` with no body closes existing WebSockets and returns `204`; it does
   not reset the log or block reconnects. New clients can subscribe immediately.
 
 State is in memory for the lifetime of the mock process. Restarting the client is supported;
-restarting the mock starts a fresh fixture and rejects cursors from the old one. Stop the
-process with Ctrl-C. The network tests start separate mock processes on ephemeral loopback
+restarting the mock loses command bindings, pending trades, pause state, and the verified
+journal. The fresh fixture rejects cursors from the old one and cannot prove continuity. It
+is not a test of real-maker restart durability. Stop the process with Ctrl-C. The network tests start separate mock processes on ephemeral loopback
 ports, exercise the API without sleeps, and stop the processes when complete.
 
 ## Before the real maker can serve it

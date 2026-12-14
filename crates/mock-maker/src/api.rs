@@ -1,6 +1,9 @@
 use crate::fixture::Fill;
 use crate::fixture::Fixture;
+use crate::fixture::QuoteReply;
 use crate::fixture::QuoteUpdate;
+use crate::fixture::Rest;
+use crate::fixture::TradeStep;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::ws::Message;
 use axum::extract::ws::WebSocket;
@@ -60,6 +63,9 @@ pub fn router(fixture: Fixture) -> Router {
         .route("/v1/resume", post(resume))
         .route("/v1/ws", get(ws))
         .route("/mock/fill", post(fill))
+        .route("/mock/match", post(match_trade))
+        .route("/mock/trades/{trade_id}", post(step))
+        .route("/mock/next-rest", post(next_rest))
         .route("/mock/advance", post(advance))
         .route("/mock/disconnect", post(disconnect))
         .with_state(App {
@@ -70,6 +76,7 @@ pub fn router(fixture: Fixture) -> Router {
         })
 }
 
+#[derive(Clone)]
 pub struct ApiError {
     status: StatusCode,
     code: &'static str,
@@ -131,8 +138,35 @@ async fn quote(
     State(app): State<App>,
     Path(id): Path<String>,
     body: Body<QuoteUpdate>,
-) -> Result<Json<Value>, ApiError> {
-    Ok(Json(app.fixture().quote(&id, read_body(body)?)?))
+) -> Result<Response, ApiError> {
+    let QuoteReply { quote, rest } = app.fixture().quote(&id, read_body(body)?)?;
+    let mut outcome = json!({"quote": quote, "rest": rest});
+    let status = match rest {
+        Rest::Accepted => StatusCode::OK,
+        Rest::Rejected => {
+            outcome["error"] =
+                json!({"code": "rest_rejected", "message": "Striker refused the signed quote"});
+            StatusCode::BAD_GATEWAY
+        }
+        Rest::Unknown => {
+            outcome["error"] =
+                json!({"code": "rest_unknown", "message": "Striker's acceptance is unknown"});
+            StatusCode::SERVICE_UNAVAILABLE
+        }
+    };
+    Ok((status, Json(outcome)).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NextRest {
+    rest: Rest,
+}
+
+async fn next_rest(State(app): State<App>, body: Body<NextRest>) -> Result<Json<Value>, ApiError> {
+    let rest = read_body(body)?.rest;
+    app.fixture().next_rest = rest;
+    Ok(Json(json!({"rest": rest})))
 }
 
 async fn pause(State(app): State<App>) -> Json<Value> {
@@ -151,6 +185,31 @@ async fn fill(State(app): State<App>, body: Body<Fill>) -> Result<Json<Value>, A
     let cursor = format!("{}:{}", app.stream, fixture.trades.len() + 1);
     let trade = fixture.fill(fill, cursor)?;
     app.appended.send_replace(());
+    Ok(Json(trade))
+}
+
+async fn match_trade(State(app): State<App>, body: Body<Fill>) -> Result<Json<Value>, ApiError> {
+    Ok(Json(app.fixture().match_trade(read_body(body)?)?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Step {
+    state: TradeStep,
+}
+
+async fn step(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    body: Body<Step>,
+) -> Result<Json<Value>, ApiError> {
+    let Step { state } = read_body(body)?;
+    let mut fixture = app.fixture();
+    let cursor = format!("{}:{}", app.stream, fixture.trades.len() + 1);
+    let trade = fixture.step(&id, state, cursor)?;
+    if matches!(state, TradeStep::Verified) {
+        app.appended.send_replace(());
+    }
     Ok(Json(trade))
 }
 
@@ -220,16 +279,12 @@ async fn trade_session(socket: &mut WebSocket, app: App) {
             return;
         }
     };
-    if send(socket, &json!({"type": "subscribed"})).await.is_err() {
+    if deliver(socket, &app, &mut position).await.is_err() {
         return;
     }
     loop {
-        let entries = app.fixture().trades[position..].to_vec();
-        for entry in entries {
-            if send(socket, &entry).await.is_err() {
-                return;
-            }
-            position += 1;
+        if send_entries(socket, &app, &mut position).await.is_err() {
+            return;
         }
         tokio::select! {
             _ = appended.changed() => {}
@@ -239,6 +294,40 @@ async fn trade_session(socket: &mut WebSocket, app: App) {
             },
         }
     }
+}
+
+async fn deliver(
+    socket: &mut WebSocket,
+    app: &App,
+    position: &mut usize,
+) -> Result<(), axum::Error> {
+    // Capture the replay boundary before the ACK. Appends after this snapshot are live.
+    let (head, entries) = {
+        let fixture = app.fixture();
+        (
+            fixture.trades.last().map(|trade| trade["cursor"].clone()),
+            fixture.trades[*position..].to_vec(),
+        )
+    };
+    send(socket, &json!({"type": "subscribed"})).await?;
+    for entry in &entries {
+        send(socket, entry).await?;
+    }
+    *position += entries.len();
+    send(socket, &json!({"type": "replayComplete", "cursor": head})).await
+}
+
+async fn send_entries(
+    socket: &mut WebSocket,
+    app: &App,
+    position: &mut usize,
+) -> Result<(), axum::Error> {
+    let entries = app.fixture().trades[*position..].to_vec();
+    for entry in &entries {
+        send(socket, entry).await?;
+    }
+    *position += entries.len();
+    Ok(())
 }
 
 async fn send(socket: &mut WebSocket, body: &Value) -> Result<(), axum::Error> {
