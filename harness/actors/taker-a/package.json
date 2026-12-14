@@ -1,0 +1,10 @@
+{
+  "name": "striker-harness-taker-a",
+  "private": true,
+  "type": "module",
+  "description": "Taker A: Ark Labs' own Intents client, isolated from Striker's dependencies. Driven by harness/actors/taker-a.ts.",
+  "dependencies": {
+    "@arkade-os/swap": "0.1.22",
+    "@arkade-os/sdk": "0.5.20"
+  }
+}

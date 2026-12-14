@@ -1,0 +1,592 @@
+{
+  "formatVersion": 1,
+  "contractName": "Offer",
+  "constructorInputs": [
+    {
+      "name": "maker",
+      "type": "pubkey"
+    },
+    {
+      "name": "asset",
+      "type": "AssetId"
+    },
+    {
+      "name": "tagSellBtc",
+      "type": "bytes32"
+    },
+    {
+      "name": "tagBuyBtc",
+      "type": "bytes32"
+    },
+    {
+      "name": "striker",
+      "type": "pubkey"
+    },
+    {
+      "name": "cosigner",
+      "type": "bytes"
+    },
+    {
+      "name": "renewWindow",
+      "type": "int"
+    },
+    {
+      "name": "maxFee",
+      "type": "int"
+    }
+  ],
+  "functions": [
+    {
+      "name": "sellBtc",
+      "arkade": {
+        "inputs": [
+          {
+            "name": "quoteSig",
+            "type": "signature"
+          },
+          {
+            "name": "quote",
+            "type": "bytes"
+          }
+        ],
+        "asm": [
+          "<asset.gidx>",
+          "<asset.txid>",
+          "<tagSellBtc>",
+          "OP_PUSHCURRENTINPUTINDEX",
+          "OP_INSPECTINPUTVALUE",
+          "OP_PUSHCURRENTINPUTINDEX",
+          "OP_INSPECTOUTPUTVALUE",
+          "OP_PUSHCURRENTINPUTINDEX",
+          "OP_4",
+          "OP_PICK",
+          "OP_6",
+          "OP_PICK",
+          "OP_INSPECTINASSETLOOKUP",
+          "OP_SWAP",
+          "OP_DUP",
+          "OP_NIP",
+          "OP_NIP",
+          "OP_PUSHCURRENTINPUTINDEX",
+          "OP_5",
+          "OP_PICK",
+          "OP_7",
+          "OP_PICK",
+          "OP_INSPECTOUTASSETLOOKUP",
+          "OP_SWAP",
+          "OP_DUP",
+          "OP_NIP",
+          "OP_NIP",
+          "OP_PUSHEXPIRY",
+          "0",
+          "OP_GREATERTHAN",
+          "OP_VERIFY",
+          "0x74797065",
+          "OP_INSPECTINTENTMESSAGE",
+          "OP_NIP",
+          "OP_NOT",
+          "OP_VERIFY",
+          "OP_7",
+          "OP_PICK",
+          "<maker>",
+          "OP_6",
+          "OP_PICK",
+          "OP_7",
+          "OP_ROLL",
+          "OP_CAT",
+          "OP_10",
+          "OP_PICK",
+          "OP_CAT",
+          "OP_SHA256",
+          "OP_SWAP",
+          "OP_CHECKSIGFROMSTACK",
+          "OP_VERIFY",
+          "OP_7",
+          "OP_PICK",
+          "OP_SIZE",
+          "OP_NIP",
+          "40",
+          "OP_NUMEQUALVERIFY",
+          "OP_7",
+          "OP_PICK",
+          "32",
+          "8",
+          "OP_SUBSTR",
+          "OP_BIN2NUM",
+          "OP_CHECKTIME",
+          "OP_NOT",
+          "OP_VERIFY",
+          "OP_7",
+          "OP_PICK",
+          "23",
+          "1",
+          "OP_SUBSTR",
+          "0x00",
+          "OP_CAT",
+          "OP_BIN2NUM",
+          "128",
+          "OP_LESSTHAN",
+          "OP_VERIFY",
+          "OP_2",
+          "OP_PICK",
+          "OP_8",
+          "OP_PICK",
+          "16",
+          "8",
+          "OP_SUBSTR",
+          "OP_BIN2NUM",
+          "OP_GREATERTHANOREQUAL",
+          "OP_VERIFY",
+          "OP_2SWAP",
+          "OP_SUB",
+          "OP_6",
+          "OP_PICK",
+          "24",
+          "8",
+          "OP_SUBSTR",
+          "OP_BIN2NUM",
+          "OP_DUP",
+          "0",
+          "OP_GREATERTHAN",
+          "OP_VERIFY",
+          "OP_OVER",
+          "OP_SWAP",
+          "OP_GREATERTHANOREQUAL",
+          "OP_VERIFY",
+          "OP_6",
+          "OP_PICK",
+          "0",
+          "8",
+          "OP_SUBSTR",
+          "OP_BIN2NUM",
+          "OP_7",
+          "OP_PICK",
+          "8",
+          "8",
+          "OP_SUBSTR",
+          "OP_BIN2NUM",
+          "OP_OVER",
+          "0",
+          "OP_GREATERTHAN",
+          "OP_VERIFY",
+          "OP_DUP",
+          "0",
+          "OP_GREATERTHAN",
+          "OP_VERIFY",
+          "OP_3",
+          "OP_ROLL",
+          "OP_4",
+          "OP_ROLL",
+          "OP_SUB",
+          "OP_SWAP",
+          "OP_MUL",
+          "OP_ROT",
+          "OP_ROT",
+          "OP_MUL",
+          "OP_GREATERTHANOREQUAL",
+          "OP_VERIFY",
+          "OP_PUSHCURRENTINPUTINDEX",
+          "5",
+          "OP_2OVER",
+          "OP_SWAP",
+          "1",
+          "OP_TUNNEL",
+          "OP_NIP",
+          "OP_NIP",
+          "OP_NIP",
+          "OP_NIP"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "sellBtc",
+          "witness": [
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            },
+            {
+              "name": "scriptSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<OPERATOR_KEY>",
+            "OP_CHECKSIGVERIFY",
+            "<OPERATOR_KEY:sellBtc>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "buyBtc",
+      "arkade": {
+        "inputs": [
+          {
+            "name": "quoteSig",
+            "type": "signature"
+          },
+          {
+            "name": "quote",
+            "type": "bytes"
+          }
+        ],
+        "asm": [
+          "<asset.gidx>",
+          "<asset.txid>",
+          "<tagBuyBtc>",
+          "OP_PUSHCURRENTINPUTINDEX",
+          "OP_2OVER",
+          "OP_SWAP",
+          "OP_INSPECTINASSETLOOKUP",
+          "OP_SWAP",
+          "OP_DUP",
+          "OP_NIP",
+          "OP_NIP",
+          "OP_PUSHCURRENTINPUTINDEX",
+          "OP_3",
+          "OP_PICK",
+          "OP_5",
+          "OP_PICK",
+          "OP_INSPECTOUTASSETLOOKUP",
+          "OP_SWAP",
+          "OP_DUP",
+          "OP_NIP",
+          "OP_NIP",
+          "OP_PUSHCURRENTINPUTINDEX",
+          "OP_INSPECTINPUTVALUE",
+          "OP_PUSHCURRENTINPUTINDEX",
+          "OP_INSPECTOUTPUTVALUE",
+          "OP_PUSHEXPIRY",
+          "0",
+          "OP_GREATERTHAN",
+          "OP_VERIFY",
+          "0x74797065",
+          "OP_INSPECTINTENTMESSAGE",
+          "OP_NIP",
+          "OP_NOT",
+          "OP_VERIFY",
+          "OP_7",
+          "OP_PICK",
+          "<maker>",
+          "OP_6",
+          "OP_PICK",
+          "OP_7",
+          "OP_ROLL",
+          "OP_CAT",
+          "OP_10",
+          "OP_PICK",
+          "OP_CAT",
+          "OP_SHA256",
+          "OP_SWAP",
+          "OP_CHECKSIGFROMSTACK",
+          "OP_VERIFY",
+          "OP_7",
+          "OP_PICK",
+          "OP_SIZE",
+          "OP_NIP",
+          "40",
+          "OP_NUMEQUALVERIFY",
+          "OP_7",
+          "OP_PICK",
+          "32",
+          "8",
+          "OP_SUBSTR",
+          "OP_BIN2NUM",
+          "OP_CHECKTIME",
+          "OP_NOT",
+          "OP_VERIFY",
+          "OP_7",
+          "OP_PICK",
+          "23",
+          "1",
+          "OP_SUBSTR",
+          "0x00",
+          "OP_CAT",
+          "OP_BIN2NUM",
+          "128",
+          "OP_LESSTHAN",
+          "OP_VERIFY",
+          "OP_2",
+          "OP_PICK",
+          "OP_8",
+          "OP_PICK",
+          "16",
+          "8",
+          "OP_SUBSTR",
+          "OP_BIN2NUM",
+          "OP_GREATERTHANOREQUAL",
+          "OP_VERIFY",
+          "OP_2SWAP",
+          "OP_SUB",
+          "OP_6",
+          "OP_PICK",
+          "24",
+          "8",
+          "OP_SUBSTR",
+          "OP_BIN2NUM",
+          "OP_DUP",
+          "0",
+          "OP_GREATERTHAN",
+          "OP_VERIFY",
+          "OP_OVER",
+          "OP_SWAP",
+          "OP_GREATERTHANOREQUAL",
+          "OP_VERIFY",
+          "OP_6",
+          "OP_PICK",
+          "0",
+          "8",
+          "OP_SUBSTR",
+          "OP_BIN2NUM",
+          "OP_7",
+          "OP_PICK",
+          "8",
+          "8",
+          "OP_SUBSTR",
+          "OP_BIN2NUM",
+          "OP_OVER",
+          "0",
+          "OP_GREATERTHAN",
+          "OP_VERIFY",
+          "OP_DUP",
+          "0",
+          "OP_GREATERTHAN",
+          "OP_VERIFY",
+          "OP_3",
+          "OP_ROLL",
+          "OP_4",
+          "OP_ROLL",
+          "OP_SUB",
+          "OP_SWAP",
+          "OP_MUL",
+          "OP_ROT",
+          "OP_ROT",
+          "OP_MUL",
+          "OP_GREATERTHANOREQUAL",
+          "OP_VERIFY",
+          "OP_PUSHCURRENTINPUTINDEX",
+          "5",
+          "OP_2OVER",
+          "OP_SWAP",
+          "1",
+          "OP_TUNNEL",
+          "OP_NIP",
+          "OP_NIP",
+          "OP_NIP",
+          "OP_NIP"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "buyBtc",
+          "witness": [
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            },
+            {
+              "name": "scriptSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<OPERATOR_KEY>",
+            "OP_CHECKSIGVERIFY",
+            "<OPERATOR_KEY:buyBtc>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "renew",
+      "arkade": {
+        "inputs": [],
+        "asm": [
+          "0x74797065",
+          "OP_INSPECTINTENTMESSAGE",
+          "OP_VERIFY",
+          "0x64656c657465",
+          "OP_EQUAL",
+          "OP_NOT",
+          "OP_IF",
+          "0x74797065",
+          "OP_INSPECTINTENTMESSAGE",
+          "OP_VERIFY",
+          "0x7265676973746572",
+          "OP_EQUAL",
+          "OP_IF",
+          "OP_1",
+          "OP_ELSE",
+          "0x74797065",
+          "OP_INSPECTINTENTMESSAGE",
+          "OP_VERIFY",
+          "0x657374696d6174652d696e74656e742d666565",
+          "OP_EQUAL",
+          "OP_ENDIF",
+          "OP_VERIFY",
+          "OP_PUSHEXPIRY",
+          "<renewWindow>",
+          "OP_SUB",
+          "OP_CHECKTIME",
+          "OP_VERIFY",
+          "0x6f6e636861696e5f6f75747075745f696e6465786573",
+          "OP_INSPECTINTENTMESSAGE",
+          "OP_VERIFY",
+          "0x5b5d",
+          "OP_EQUALVERIFY",
+          "OP_INSPECTNUMOUTPUTS",
+          "2",
+          "OP_NUMEQUALVERIFY",
+          "OP_PUSHCURRENTINPUTINDEX",
+          "1",
+          "OP_SUB",
+          "OP_DUP",
+          "OP_INSPECTOUTPUTVALUE",
+          "<maxFee>",
+          "OP_ADD",
+          "OP_PUSHCURRENTINPUTINDEX",
+          "OP_INSPECTINPUTVALUE",
+          "OP_GREATERTHANOREQUAL",
+          "OP_VERIFY",
+          "5",
+          "0",
+          "OP_TUNNEL",
+          "OP_VERIFY",
+          "0x636f7369676e6572735f7075626c69635f6b6579732e30",
+          "OP_INSPECTINTENTMESSAGE",
+          "OP_VERIFY",
+          "<cosigner>",
+          "OP_EQUALVERIFY",
+          "0x636f7369676e6572735f7075626c69635f6b6579732e31",
+          "OP_INSPECTINTENTMESSAGE",
+          "OP_NIP",
+          "OP_NOT",
+          "OP_VERIFY",
+          "OP_ELSE",
+          "OP_INSPECTNUMOUTPUTS",
+          "1",
+          "OP_NUMEQUAL",
+          "OP_IF",
+          "0",
+          "OP_INSPECTOUTPUTVALUE",
+          "0",
+          "OP_NUMEQUAL",
+          "OP_ELSE",
+          "OP_0",
+          "OP_ENDIF",
+          "OP_VERIFY",
+          "OP_ENDIF",
+          "OP_1"
+        ]
+      },
+      "leaves": [
+        {
+          "name": "renew",
+          "witness": [
+            {
+              "name": "strikerSig",
+              "type": "signature",
+              "encoding": "schnorr-64"
+            },
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            },
+            {
+              "name": "scriptSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<striker>",
+            "OP_CHECKSIGVERIFY",
+            "<OPERATOR_KEY>",
+            "OP_CHECKSIGVERIFY",
+            "<OPERATOR_KEY:renew>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "owner",
+      "leaves": [
+        {
+          "name": "owner",
+          "witness": [
+            {
+              "name": "makerSig",
+              "type": "signature",
+              "encoding": "schnorr-64"
+            },
+            {
+              "name": "operatorSig",
+              "type": "signature",
+              "encoding": "schnorr-64",
+              "injected": true
+            }
+          ],
+          "asm": [
+            "<maker>",
+            "OP_CHECKSIGVERIFY",
+            "<OPERATOR_KEY>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "exit",
+      "leaves": [
+        {
+          "name": "exit",
+          "witness": [
+            {
+              "name": "makerSig",
+              "type": "signature",
+              "encoding": "schnorr-64"
+            }
+          ],
+          "asm": [
+            "<OPERATOR_EXIT_DELAY>",
+            "OP_CHECKSEQUENCEVERIFY",
+            "OP_DROP",
+            "<maker>",
+            "OP_CHECKSIG"
+          ]
+        }
+      ]
+    }
+  ],
+  "codeHash": "sha256:9ec5d64d723280f86e50be87a3840205f1c0aada14e655f68799c022227cf992",
+  "source": {
+    "entry": "offer.ark",
+    "files": {
+      "offer.ark": "// Striker offer covenant: a maker's resting liquidity (sats and one asset) that anyone may fill at\n// the maker's signed price, and only the maker can withdraw. A port of the spike's hand-written\n// Fill script (spike/offer.ts `fillScript`): same checks, same order.\n//\n// Spend paths, in tree order:\n//   sellBtc  the maker sells sats for the asset    (operator-enforced, arkd co-signs)\n//   buyBtc   the maker sells the asset for sats    (operator-enforced, arkd co-signs)\n//   renew    Striker moves the offer into a new batch before it expires (less arkd's fee ≤ maxFee)\n//   owner    maker + operator: withdraw, re-price (epoch bump)\n//   exit     maker alone after the operator's unilateral exit delay\n//\n// A fill spends this output at input i and returns the maker's change at output i. The quote is\n// signed by the maker off-chain and passed in the witness; it never touches the address.\n//\n// Quote (40 bytes, every field u64 LE < 2^63):\n//   [0,8) rate_num  [8,16) rate_den  [16,24) floor  [24,32) min_fill  [32,40) expiry (unix s)\n// A fill must pay received × rate_den ≥ sold × rate_num, leave ≥ floor of the sold asset,\n// sell ≥ min_fill, and land before expiry.\n//\n// The maker's key, the epoch, the asset and the side are bound by the BIP340 tag of the quote\n// signature, SHA256(\"striker/quote/v2\" ‖ maker ‖ epoch u64 LE ‖ asset id (34) ‖ side), passed in\n// precomputed per side. A new epoch is a new address, which voids every quote for the old one.\n//\n// Renewal: the offer has no single owner online to sign a batch intent, so Striker (the\n// `striker` key, in the leaf so nobody else can register a renewal and lock the offer against\n// fills) renews it within `renewWindow` seconds of its expiry. The renewed output keeps the\n// script and assets exactly and at least the input's value less `maxFee` sats (the maker's cap on\n// arkd's intent fee, as in Ark Labs' DelegatedVtxo), and Striker's tree-signer key (`cosigner`, as\n// the intent message spells it: hex of the 33-byte key) must be the batch's only cosigner.\n\ncontract Offer(\n  pubkey maker,\n  AssetId asset,\n  bytes32 tagSellBtc,\n  bytes32 tagBuyBtc,\n  pubkey striker,\n  bytes cosigner,\n  int renewWindow,\n  int maxFee\n) {\n  @allow(unsigned-spend-path, \"anyone may fill; the maker's quote signature and price checks authorize it\")\n  @allow(output-script-unchecked, \"the change output's script is pinned by this.tunnel in fill()\")\n  function sellBtc(signature quoteSig, bytes quote) {\n    fill(quoteSig, quote, tagSellBtc, tx.input.current.value, tx.outputs[this.activeInputIndex].value,\n      tx.inputs[this.activeInputIndex].assets.tryLookup(asset).amount,\n      tx.outputs[this.activeInputIndex].assets.tryLookup(asset).amount);\n  }\n  function sellBtc(signature operatorSig, signature scriptSig) tapscript {\n    require(checkMultisig([operator, tweak(operator, sellBtc)], [operatorSig, scriptSig]));\n  }\n\n  @allow(unsigned-spend-path, \"anyone may fill; the maker's quote signature and price checks authorize it\")\n  @allow(output-script-unchecked, \"the change output's script is pinned by this.tunnel in fill()\")\n  function buyBtc(signature quoteSig, bytes quote) {\n    fill(quoteSig, quote, tagBuyBtc,\n      tx.inputs[this.activeInputIndex].assets.tryLookup(asset).amount,\n      tx.outputs[this.activeInputIndex].assets.tryLookup(asset).amount,\n      tx.input.current.value, tx.outputs[this.activeInputIndex].value);\n  }\n  function buyBtc(signature operatorSig, signature scriptSig) tapscript {\n    require(checkMultisig([operator, tweak(operator, buyBtc)], [operatorSig, scriptSig]));\n  }\n\n  @allow(unsigned-spend-path, \"its leaf requires Striker's signature; the script pins the renewed output\")\n  function renew() {\n    // `requireRenewal(renewWindow, {script: true, value: true, assets: true})`, inlined so the\n    // value may shrink by up to `maxFee` (arkd's fee is Σin − Σout of the intent): the same window\n    // and intent checks, then the value cap on the paired output (proof output i-1, since proof\n    // input 0 is the BIP322 message input), then OP_TUNNEL on script and assets only.\n    // A `delete` proof withdraws a renewal Striker registered (only Striker can sign this leaf) and\n    // moves nothing. Registration and its fee estimate (same message\n    // fields, arkd's `estimate-intent-fee`) get every renewal check.\n    if (tx.proof.field(\"type\") != \"delete\") {\n      require(\n        tx.proof.field(\"type\") == \"register\" || tx.proof.field(\"type\") == \"estimate-intent-fee\",\n        \"batch registration or its fee estimate only\"\n      );\n      require(checkTime(this.expiry - renewWindow), \"renewal window\");\n      require(tx.proof.field(\"onchain_output_indexes\") == \"[]\", \"no onchain output\");\n      // Exactly the renewed coin and the extension packet: no output of Striker's own, so the\n      // `maxFee` slack can only go to arkd as fee. One offer per renewal intent.\n      require(tx.outputs.length == 2, \"renewed coin and packet only\");\n      int renewed = this.activeInputIndex - 1;\n      require(tx.outputs[renewed].value + maxFee >= tx.input.current.value, \"fee within maxFee\");\n      require(this.tunnel(renewed, {script: true, value: false, assets: true}), \"renewed output\");\n      require(tx.proof.field(\"cosigners_public_keys.0\") == cosigner, \"Striker cosigns the batch tree\");\n      require(!tx.proof.has(\"cosigners_public_keys.1\"), \"no other cosigner\");\n    } else {\n      // The deletion's only output is the extension packet carrying this script: it pays nothing.\n      require(tx.outputs.length == 1 && tx.outputs[0].value == 0, \"a deletion moves nothing\");\n    }\n  }\n  function renew(signature strikerSig, signature operatorSig, signature scriptSig) tapscript {\n    require(checkMultisig([striker, operator, tweak(operator, renew)], [strikerSig, operatorSig, scriptSig]));\n  }\n\n  function owner(signature makerSig, signature operatorSig) tapscript {\n    require(checkMultisig([maker, operator], [makerSig, operatorSig]));\n  }\n\n  function exit(signature makerSig) tapscript {\n    require(older(operatorExitDelay));\n    require(checkSig(makerSig, maker));\n  }\n\n  /** One fill against the maker's signed quote. `sell*` is the balance the maker sells (on this\n   * input and its change output), `buy*` the one it is paid in. */\n  private function fill(signature quoteSig, bytes quote, bytes32 tag, int sellIn, int sellOut, int buyIn, int buyOut) {\n    // Offchain only: `this.expiry` fails without a virtual output's expiry (an onchain spend),\n    // and a proof that registers for a batch carries a message type. Either would hand back a\n    // co-signature usable after the quote expired; only a one-shot submitted tx remains.\n    require(this.expiry > 0, \"offchain only: no expiry\");\n    require(!tx.proof.has(\"type\"), \"offchain only: not in a batch intent\");\n\n    // The quote is the maker's: BIP340 over tagged_hash(tag, quote).\n    require(checkSigFromStack(quoteSig, maker, sha256(cat(cat(tag, tag), quote))), \"quote signature\");\n    require(size(quote) == 40, \"quote length\");\n    require(!checkTime(bytes2int(substr(quote, 32, 8))), \"quote expired\");\n\n    // The floor may be 0, so check its top bit directly: a set bit would read as negative.\n    require(bytes2uint(substr(quote, 23, 1)) < 128, \"floor out of range\");\n    require(sellOut >= bytes2int(substr(quote, 16, 8)), \"below floor\");\n    int sold = sellIn - sellOut;\n    int minFill = bytes2int(substr(quote, 24, 8));\n    require(minFill > 0, \"min_fill out of range\");\n    require(sold >= minFill, \"below min_fill\");\n\n    int rateNum = bytes2int(substr(quote, 0, 8));\n    int rateDen = bytes2int(substr(quote, 8, 8));\n    require(rateNum > 0, \"rate_num out of range\");\n    require(rateDen > 0, \"rate_den out of range\");\n    int received = buyOut - buyIn;\n    require(received * rateDen >= sold * rateNum, \"below the maker's price\");\n\n    // The change keeps this exact script and every other asset; its sats and this asset were\n    // checked above.\n    require(this.tunnel(this.activeInputIndex, {script: true, value: false, assets: true}, [asset]), \"change\");\n  }\n}\n"
+    }
+  },
+  "compiler": {
+    "name": "arkadec",
+    "version": "0.2.0",
+    "options": {
+      "optimize": true
+    }
+  },
+  "updatedAt": "2026-12-10T00:49:45.771618368+00:00",
+  "fingerprint": "sha256:30604f4230a1fa1a92d24358bdf7305432b0679d2ba78b0b7c51867d1dd31611"
+}

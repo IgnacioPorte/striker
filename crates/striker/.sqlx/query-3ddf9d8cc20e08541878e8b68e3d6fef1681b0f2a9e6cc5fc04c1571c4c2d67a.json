@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT vtxo_lifetime FROM striker WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "vtxo_lifetime",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "striker",
+            "name": "vtxo_lifetime"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "3ddf9d8cc20e08541878e8b68e3d6fef1681b0f2a9e6cc5fc04c1571c4c2d67a"
+}

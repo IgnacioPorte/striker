@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE quotes SET accepted = 1 WHERE signature = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "8312d22f09c78a94be37b259bf9d610c07052e79f66bbd8f706a1080e269ecac"
+}

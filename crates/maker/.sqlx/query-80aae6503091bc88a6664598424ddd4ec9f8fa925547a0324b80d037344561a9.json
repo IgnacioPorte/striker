@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO maker (id, pubkey, created_at) VALUES (1, ?, ?) ON CONFLICT (id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "80aae6503091bc88a6664598424ddd4ec9f8fa925547a0324b80d037344561a9"
+}

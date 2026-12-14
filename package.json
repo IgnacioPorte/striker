@@ -7,12 +7,15 @@
     "check": "tsc --noEmit -p tsconfig.json",
     "regtest": "node scripts/regtest.mjs",
     "spike": "node --import tsx --test --test-concurrency=1 spike/*.test.ts",
-    "test": "node --import tsx --test packages/core/test/unit.test.ts apps/web/test/unit.test.ts",
-    "e2e": "node --import tsx --test --test-concurrency=1 packages/core/test/*.regtest.test.ts apps/striker/test/*.test.ts && npm run e2e -w apps/web",
-    "dev": "node --import tsx scripts/dev.ts"
+    "harness": "cargo build -p striker -p striker-maker --features striker/misbehave && node --import tsx --test --test-concurrency=1 harness/tests/*.test.ts",
+    "harness:exit": "node --import tsx --test harness/slow/*.test.ts",
+    "contracts": "arkadec contracts/offer.ark -o contracts/offer.json && node --import tsx contracts/gen-vectors.ts",
+    "test": "node --import tsx --test contracts/*.test.ts sdk/ts/test/*.test.ts",
+    "fmt": "dprint fmt",
+    "lint": "dprint check && tsc --noEmit -p tsconfig.json && cargo clippy --all-targets --all-features -- -D warnings"
   },
   "dependencies": {
-    "@arkade-os/sdk": "0.5.6",
+    "@arkade-os/sdk": "0.5.20",
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.2.0",
     "@scure/btc-signer": "2.4.1"
@@ -25,9 +28,5 @@
   },
   "engines": {
     "node": ">=22"
-  },
-  "workspaces": [
-    "packages/*",
-    "apps/*"
-  ]
+  }
 }

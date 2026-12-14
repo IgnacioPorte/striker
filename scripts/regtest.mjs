@@ -1,12 +1,12 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
-import path from 'node:path';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const checkout = path.join(root, '.cache/arkade-regtest');
-const environmentFile = path.resolve(process.env.STRIKER_REGTEST_ENV ?? path.join(root, ".env.regtest"));
+const environmentFile = path.resolve(process.env.STRIKER_REGTEST_ENV ?? path.join(root, '.env.regtest'));
 const revision = '7c91a6bdafd855ba8b8cc19cf35f46257eb1467d';
 function run(command, args, cwd = root) {
   const result = spawnSync(command, args, { cwd, stdio: 'inherit' });
@@ -27,8 +27,11 @@ run(process.execPath, [path.join(checkout, 'regtest.mjs'), command, '--env', env
 if (command === 'start') {
   // Existing arkd volumes keep their initial settings in the database, ahead of
   // environment defaults. Explicitly apply this project's configured locktimes.
-  const config = { ...parseEnv(readFileSync(path.join(checkout, '.env.defaults'), 'utf8')),
-    ...parseEnv(readFileSync(environmentFile, 'utf8')), ...process.env };
+  const config = {
+    ...parseEnv(readFileSync(path.join(checkout, '.env.defaults'), 'utf8')),
+    ...parseEnv(readFileSync(environmentFile, 'utf8')),
+    ...process.env,
+  };
   const settings = [
     ['--vtxo-tree-expiry', 'ARKD_VTXO_TREE_EXPIRY'],
     ['--unilateral-exit-delay', 'ARKD_UNILATERAL_EXIT_DELAY'],
@@ -36,8 +39,8 @@ if (command === 'start') {
     ['--boarding-exit-delay', 'ARKD_BOARDING_EXIT_DELAY'],
     ['--checkpoint-exit-delay', 'ARKD_CHECKPOINT_EXIT_DELAY'],
   ].flatMap(([flag, name]) => [flag, config[name]]);
-  const upstream = (values) => run(process.execPath,
-    [path.join(checkout, 'regtest.mjs'), ...values, '--env', environmentFile]);
+  const upstream = (values) =>
+    run(process.execPath, [path.join(checkout, 'regtest.mjs'), ...values, '--env', environmentFile]);
   upstream(['arkd', 'settings', 'update', ...settings]);
   // arkd caches its derived checkpoint script until restart. Apply settings
   // before wallets initialize, then refresh the CLI against that same script.
@@ -45,11 +48,12 @@ if (command === 'start') {
   const endpoint = `http://127.0.0.1:${config.ARKD_PORT ?? '7070'}/v1/info`;
   const deadline = Date.now() + 30_000;
   while (true) {
-    try { if ((await fetch(endpoint)).ok) break; } catch {}
+    try {
+      if ((await fetch(endpoint)).ok) break;
+    } catch {}
     if (Date.now() > deadline) throw new Error('Regtest arkd did not restart');
     await new Promise(resolve => setTimeout(resolve, 250));
   }
-
 
   const container = `${config.REGTEST_CONTAINER_PREFIX ?? ''}arkd`;
   function capture(args) {
@@ -61,8 +65,17 @@ if (command === 'start') {
   // test key in memory to re-init the same faucet; never print key-bearing args.
   const key = JSON.parse(capture(['dump-privkey', '--password', config.ARKD_PASSWORD])).private_key;
   if (typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key)) throw new Error('Invalid regtest faucet key');
-  capture(['init', '--password', config.ARKD_PASSWORD, '--prvkey', key,
-    '--server-url', 'http://localhost:7070', '--explorer', config.ARK_CLIENT_EXPLORER ?? 'http://mempool_web/api']);
+  capture([
+    'init',
+    '--password',
+    config.ARKD_PASSWORD,
+    '--prvkey',
+    key,
+    '--server-url',
+    'http://localhost:7070',
+    '--explorer',
+    config.ARK_CLIENT_EXPLORER ?? 'http://mempool_web/api',
+  ]);
   const balance = JSON.parse(capture(['balance']));
   const expiring = balance.offchain_balance?.details?.some(item => Date.parse(item.expiry_time) < Date.now() + 300_000);
   if (expiring) upstream(['ark', 'recover', '--password', config.ARKD_PASSWORD]);

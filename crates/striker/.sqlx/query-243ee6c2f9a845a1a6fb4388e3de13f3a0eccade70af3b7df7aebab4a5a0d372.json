@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM offers WHERE script = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "243ee6c2f9a845a1a6fb4388e3de13f3a0eccade70af3b7df7aebab4a5a0d372"
+}

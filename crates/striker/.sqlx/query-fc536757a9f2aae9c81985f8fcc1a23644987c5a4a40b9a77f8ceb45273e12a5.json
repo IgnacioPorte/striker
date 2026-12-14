@@ -1,0 +1,304 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT rfq_id, client, state, updated_at, quote, receiver, user_key, taker, asset,\n                      nonce, address, script, from_amount, offer_script, maker_sats, units,\n                      carrier, valid_until, coin, coin_sats, coin_prev_tx, round_txid, fill_txid,\n                      reason\n               FROM swaps\n               WHERE state IN ('quoted', 'funded', 'filling') OR updated_at >= $1\n               ORDER BY updated_at, rfq_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rfq_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "rfq_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "client",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "client"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "updated_at",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "quote",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "quote"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "receiver",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "receiver"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "user_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "user_key"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "taker",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "taker"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "asset",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "asset"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "nonce",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "nonce"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "address",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "script",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "script"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "from_amount",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "from_amount"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "offer_script",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "offer_script"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "maker_sats",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "maker_sats"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "units",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "units"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "carrier",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "carrier"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "valid_until",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "valid_until"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "coin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "coin"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "coin_sats",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "coin_sats"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "coin_prev_tx",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "coin_prev_tx"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "round_txid",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "round_txid"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "fill_txid",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "fill_txid"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "swaps",
+            "name": "reason"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "fc536757a9f2aae9c81985f8fcc1a23644987c5a4a40b9a77f8ceb45273e12a5"
+}

@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO offers\n                     (script, maker, epoch, asset, renew_striker, renew_window, max_fee, rate_num,\n                      rate_den, floor, min_fill, expiry, message, signature, coin, sats, units,\n                      prev_tx, expires_at, renewing, updated_at)\n                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,\n                           $17, $18, $19, $20, $21)\n                   ON CONFLICT (script) DO UPDATE SET\n                     maker = EXCLUDED.maker, epoch = EXCLUDED.epoch, asset = EXCLUDED.asset,\n                     renew_striker = EXCLUDED.renew_striker,\n                     renew_window = EXCLUDED.renew_window, max_fee = EXCLUDED.max_fee,\n                     rate_num = EXCLUDED.rate_num, rate_den = EXCLUDED.rate_den,\n                     floor = EXCLUDED.floor, min_fill = EXCLUDED.min_fill,\n                     expiry = EXCLUDED.expiry, message = EXCLUDED.message,\n                     signature = EXCLUDED.signature, coin = EXCLUDED.coin,\n                     sats = EXCLUDED.sats, units = EXCLUDED.units, prev_tx = EXCLUDED.prev_tx,\n                     expires_at = EXCLUDED.expires_at, renewing = EXCLUDED.renewing,\n                     updated_at = EXCLUDED.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Text",
+        "Int8",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Bytea",
+        "Bytea",
+        "Text",
+        "Int8",
+        "Int8",
+        "Bytea",
+        "Int8",
+        "Bool",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "33e285cdcd5385ca57208303b95dc3b916157b6ffc07b676fdf61800544e12c9"
+}

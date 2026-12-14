@@ -1,0 +1,28 @@
+[workspace]
+resolver = "2"
+members = ["crates/common", "crates/contracts", "crates/maker", "crates/striker"]
+
+[workspace.package]
+edition = "2021"
+license = "MIT"
+publish = false
+
+# arkade-os/rust-sdk master: picks up #305 (no witness_script on Taproot inputs), #311 (every
+# Arkade opcode name) and #312 before a release. ark-grpc without its default TLS feature: TLS
+# to arkd goes through nginx (no rustls in the binary). All crates stay on one commit (AGENTS.md).
+[workspace.dependencies]
+ark-core = { git = "https://github.com/arkade-os/rust-sdk", rev = "22c87296e8ddf803b128c4fdfaae7a950c367846" }
+ark-grpc = { git = "https://github.com/arkade-os/rust-sdk", rev = "22c87296e8ddf803b128c4fdfaae7a950c367846", default-features = false }
+ark-script = { git = "https://github.com/arkade-os/rust-sdk", rev = "22c87296e8ddf803b128c4fdfaae7a950c367846" }
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+print_stderr = "warn"
+print_stdout = "warn"
+unwrap_used = "warn"
+unwrap_in_result = "warn"
+redundant_clone = "warn"
+wildcard_enum_match_arm = "warn"
+
+[workspace.lints.rust]
+unused_qualifications = "warn"

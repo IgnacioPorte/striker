@@ -1,0 +1,27 @@
+[package]
+name = "striker-maker"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "A Striker maker: rests liquidity in offer covenants (contracts/offer.ark) and keeps signed quotes on them"
+
+[dependencies]
+ark-core.workspace = true
+ark-grpc.workspace = true
+bitcoin = { version = "=0.32.102", features = ["base64", "rand-std"] }
+hex = "=0.4.3"
+# Plain HTTP/1.1 to Striker's API. hyper, hyper-util and http-body-util are already in the tree
+# (axum, tonic); the maker only enables hyper's client.
+http-body-util = "=0.1.5"
+hyper = { version = "=1.13.1", default-features = false, features = ["client", "http1"] }
+hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"] }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+# The maker's SQLite store (see crates/maker/README.md); queries checked offline against .sqlx/.
+sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "macros", "migrate"] }
+striker-common = { path = "../common" }
+striker-contracts = { path = "../contracts" }
+tokio = { version = "=1.54.1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+
+[lints]
+workspace = true

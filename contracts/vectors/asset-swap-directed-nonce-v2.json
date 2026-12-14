@@ -1,0 +1,26 @@
+{
+  "source": "@arkade-os/swap@0.1.22 offerVtxoScript (asset-swap-directed-nonce-v2)",
+  "inputs": {
+    "receiver": "b83130de0d1386592fe7b9f407f5f1ae8f1db91d772e484b3d81df0fa2e88f24",
+    "user": "6a27aedb12c9a3015ecdf2ead78755cfc3ef72d2c60ccd0033da18fbf9979641",
+    "taker": "9fbe8ad98eb962605c09d4541bf3ea4f95323236e3d729824e946376160f7031",
+    "server": "4d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766",
+    "assetId": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f200100",
+    "wantAmount": "5000000000",
+    "exitDelaySeconds": "1536",
+    "rfqId": "abababababababababababababababababababababababababababababababab",
+    "nonce": "e52c616aee55c60633ca25bade9ac3018ed1f7104f79b0983b7b13e1d362e631"
+  },
+  "pkScript": "5120454c47435a4e4d21fbe10cedd26ee8ee76e7717c9410c6483597c18def915b1b",
+  "fulfillArkadeScript": "20e52c616aee55c60633ca25bade9ac3018ed1f7104f79b0983b7b13e1d362e63175cd7620201f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020151ef690500f2052a01a269d1519d20b83130de0d1386592fe7b9f407f5f1ae8f1db91d772e484b3d81df0fa2e88f2487",
+  "leaves": {
+    "fulfill": "209fbe8ad98eb962605c09d4541bf3ea4f95323236e3d729824e946376160f7031ad20947b89a37c9bf3244c5a9cd9a58e35121c32826ba075ed805ae35d6035896138ac",
+    "cancel": "206a27aedb12c9a3015ecdf2ead78755cfc3ef72d2c60ccd0033da18fbf9979641ad204d4b6cd1361032ca9bd2aeb9d900aa4d45d9ead80ac9423374c451a7254d0766ac",
+    "exit": "03030040b275206a27aedb12c9a3015ecdf2ead78755cfc3ef72d2c60ccd0033da18fbf9979641ac"
+  },
+  "leafOrder": [
+    "fulfill",
+    "cancel",
+    "exit"
+  ]
+}

@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT rate_num, rate_den, floor, min_fill, expiry, message, signature\n               FROM quotes WHERE asset = ? AND epoch = ? ORDER BY id DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "rate_num",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "quotes",
+            "name": "rate_num"
+          }
+        }
+      },
+      {
+        "name": "rate_den",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "quotes",
+            "name": "rate_den"
+          }
+        }
+      },
+      {
+        "name": "floor",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "quotes",
+            "name": "floor"
+          }
+        }
+      },
+      {
+        "name": "min_fill",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "quotes",
+            "name": "min_fill"
+          }
+        }
+      },
+      {
+        "name": "expiry",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "quotes",
+            "name": "expiry"
+          }
+        }
+      },
+      {
+        "name": "message",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "quotes",
+            "name": "message"
+          }
+        }
+      },
+      {
+        "name": "signature",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "quotes",
+            "name": "signature"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "00bfe8f49c7c7916806b5cc997f124c02298602c67ea32442524fc8326cce0f1"
+}

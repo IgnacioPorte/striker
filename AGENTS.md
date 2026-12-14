@@ -16,6 +16,11 @@ Every dependency is attack surface, upgrade work and supply-chain risk, and Stri
   and check what a candidate pulls in transitively, not just the package itself.
 - Pin exact versions (no `^`/`~` ranges in `package.json`; commit lockfiles: `package-lock.json`,
   `Cargo.lock`).
+- Exception: Ark Labs' and our own Ark SDKs (`arkade-os/rust-sdk` crates such as `ark-core`,
+  `ark-rest`, `ark-script`) are our code too, so a crate may depend on a git commit of them
+  (`git` + full `rev`, never a branch) to pick up a fix before it is released. Pin all of them to
+  the same commit once, in `[workspace.dependencies]`, use only commits merged to `master`, and
+  move back to a crates.io release once one contains what we need.
 - Removing a dependency is always welcome; mention it when you do.
 
 ## Architecture
@@ -33,3 +38,18 @@ Every dependency is attack surface, upgrade work and supply-chain risk, and Stri
   checked against golden vectors.
 - Test through external interfaces (Striker's API, Nostr, arkd/indexer), so tests survive
   rewrites. Each test run starts from fresh keys and does not rely on regtest wallet leftovers.
+
+## Code quality
+
+Every change leaves these green; CI (`.github/workflows/ci.yml`) checks all but the harness.
+
+- **Formatting is dprint's** (`dprint.json`): TypeScript, Rust (nightly rustfmt via
+  `scripts/rustfmt-nightly.sh`, options in `rustfmt.toml`), JSON, Markdown, TOML. Run
+  `npm run fmt` before committing; never hand-format against it. Generated files
+  (`contracts/offer.json`, `contracts/vectors/`) and the historical `spike/` are excluded.
+- **Lints:** `npm run lint` (dprint check, `tsc`, `cargo clippy --all-targets --all-features -- -D warnings`). The workspace lints in `Cargo.toml` deny `unwrap` outside tests; library code returns
+  errors. Don't silence a lint without a comment saying why.
+- **TypeScript is strict** (`strict`, `noUncheckedIndexedAccess`); no `any` in new library code
+  except at a documented SDK boundary.
+- **Tests:** `npm test` and `cargo test` (offline, both loaders against the vectors), and
+  `npm run harness` against regtest for anything touching covenants, settlement or the API.

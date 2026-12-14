@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE striker SET vtxo_lifetime = $1 WHERE id = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "85bfb531e6e7a2555140156e601090a338bd1d624be4709b8b33eac31ac0d6eb"
+}

@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT MAX(expiry) FROM quotes WHERE asset = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "MAX(expiry)",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "2827a87675acb435286274b95deb3e4edcd63057d45365b01e068096276c92ee"
+}

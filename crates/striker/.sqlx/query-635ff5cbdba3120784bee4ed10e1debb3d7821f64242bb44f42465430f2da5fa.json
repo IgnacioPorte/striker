@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT pubkey FROM striker WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pubkey",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "striker",
+            "name": "pubkey"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "635ff5cbdba3120784bee4ed10e1debb3d7821f64242bb44f42465430f2da5fa"
+}

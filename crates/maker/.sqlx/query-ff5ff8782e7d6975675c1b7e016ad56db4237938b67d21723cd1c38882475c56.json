@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO quotes\n                 (asset, epoch, rate_num, rate_den, floor, min_fill, expiry, message, signature,\n                  created_at)\n               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 10
+    },
+    "nullable": []
+  },
+  "hash": "ff5ff8782e7d6975675c1b7e016ad56db4237938b67d21723cd1c38882475c56"
+}

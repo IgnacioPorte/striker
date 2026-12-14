@@ -142,7 +142,7 @@ test('offer covenant: quotes, floor, epoch, two assets, dust', { timeout: 600_00
   await t.test('4. epoch bump via the owner leaf cancels outstanding quotes', async () => {
     const old = sellBtc({ floor: 10_000n });
     const bumped = offerTree(chain, maker.publicKey, 1n, usd);
-    const built = await buildTx(chain, [ownerInput(coin, offer.tree, maker.identity)],
+    const built = await buildTx(chain, [ownerInput(coin, offer, maker.identity)],
       [{ script: bumped.tree.pkScript, amount: BigInt(coin.value), assets: [{ assetId: usd, amount: usdOf(coin, usd) }] }]);
     const { txid } = await submitToArkd(chain, built.arkTx, built.checkpoints);
     const previous = offer;

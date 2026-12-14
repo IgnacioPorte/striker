@@ -1,0 +1,33 @@
+{
+  "order": {
+    "market": {
+      "base": "btc",
+      "quote": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0000"
+    },
+    "sell": "btc",
+    "amount": {
+      "exact": "in",
+      "value": "50000"
+    },
+    "limit": {
+      "num": "99000",
+      "den": "1"
+    },
+    "minFill": "50000",
+    "coins": [
+      {
+        "txid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "vout": 1,
+        "tapTree": "0102",
+        "leaf": "20ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccac"
+      }
+    ],
+    "payout": "tark1payout",
+    "change": "tark1change",
+    "ttlMs": 10000,
+    "key": "989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f",
+    "nonce": "00112233445566778899aabbccddeeff",
+    "signature": "b7bdaf7676581ce760d9d4e3973046f9806ad566aca16b165da60f1f4733ff9164b0e9d9f6040c3942128278ae018aae1f70f21af2a4b77ebae31fa8424f6a37"
+  },
+  "digest": "77d344abeb308951ac3a1ecf43a4050ce0110f01114ba5f4121ddf82298a0fda"
+}

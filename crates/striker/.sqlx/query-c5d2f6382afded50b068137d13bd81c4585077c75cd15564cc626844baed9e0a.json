@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO swaps\n                     (rfq_id, client, state, updated_at, quote, receiver, user_key, taker, asset,\n                      nonce, address, script, from_amount, offer_script, maker_sats, units,\n                      carrier, valid_until, coin, coin_sats, coin_prev_tx, round_txid, fill_txid,\n                      reason)\n                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,\n                           $17, $18, $19, $20, $21, $22, $23, $24)\n                   ON CONFLICT (rfq_id) DO UPDATE SET\n                     state = EXCLUDED.state, updated_at = EXCLUDED.updated_at,\n                     offer_script = EXCLUDED.offer_script, coin = EXCLUDED.coin,\n                     coin_sats = EXCLUDED.coin_sats, coin_prev_tx = EXCLUDED.coin_prev_tx,\n                     round_txid = EXCLUDED.round_txid, fill_txid = EXCLUDED.fill_txid,\n                     reason = EXCLUDED.reason",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int8",
+        "Text",
+        "Bytea",
+        "Text",
+        "Text",
+        "Text",
+        "Bytea",
+        "Text",
+        "Bytea",
+        "Int8",
+        "Bytea",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text",
+        "Int8",
+        "Bytea",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c5d2f6382afded50b068137d13bd81c4585077c75cd15564cc626844baed9e0a"
+}

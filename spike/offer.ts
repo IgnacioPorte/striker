@@ -6,6 +6,11 @@ import { arkade, asset, buildOffchainTx, EmulatorPacket, Extension, Transaction,
 import { RawWitness } from '@scure/btc-signer';
 import { schnorr } from '@noble/curves/secp256k1.js';
 import { sha256 } from '@noble/hashes/sha2.js';
+import { offerContract, type OfferContract, type RenewTerms } from '../contracts/offer.js';
+import { secp256k1 } from '@noble/curves/secp256k1.js';
+
+/** Renew terms for spike offers that name no Striker: a fixed key, so the address is stable. */
+export const SPIKE_RENEW: RenewTerms = { striker: secp256k1.getPublicKey(new Uint8Array(32).fill(0x5e), true), renewWindow: 43_200n, maxFee: 0n };
 import { arkdCovenantLeaf, coinsAt, covenantLeaf, exitLeaf, fundedWallet, issueDemoUsd, leafAt, ownerLeaf, submitToArkd, walletCoins, type Chain, type TestWallet } from './harness.js';
 
 type Ops = Parameters<typeof arkade.ArkadeScript.encode>[0];
@@ -144,6 +149,10 @@ export interface Offer extends QuoteContext {
   /** Who co-signs the Fill leaves after running the script: the separate emulator, arkd itself, or
    * either ('both': a second pair of Fill leaves, so one coin settles with either kind of deposit). */
   cosigner: Cosigner | 'both';
+  /** Built from contracts/offer.ark (the arkd offer): its fill witness is [quote, signature]. */
+  compiled?: boolean;
+  /** The compiled contract, for leaf lookups by name (its tree also holds a renew leaf). */
+  contract?: OfferContract;
 }
 export type Cosigner = 'emulator' | 'arkd';
 /** Leaf index of the arkd-cosigned Fill leaf for `side` in a 'both' tree (after owner and exit). */
@@ -153,11 +162,15 @@ export const LEAF = { sellBtc: 0, sellUsd: 1, owner: 2, exit: 3 } as const;
 /** Leaves: 0 fill sell-BTC, 1 fill sell-USD (server + emulator⊕script, or server + server⊕script when
  * `cosigner` is arkd), 2 owner (maker + server), 3 exit (maker, CSV seconds); 'both' adds
  * 4 fill sell-BTC and 5 fill sell-USD co-signed by arkd. */
-export function offerTree(chain: Chain, maker: Uint8Array, epoch: bigint, usd: string, exitSeconds = 1536n, cosigner: Cosigner | 'both' = 'emulator'): Offer {
+export function offerTree(chain: Chain, maker: Uint8Array, epoch: bigint, usd: string, exitSeconds = 1536n, cosigner: Cosigner | 'both' = 'emulator', renew: RenewTerms = SPIKE_RENEW): Offer {
   const ctx = { maker, epoch, usd };
+  if (cosigner === 'arkd') {
+    // arkd-cosigned offers come from the compiled contract (contracts/offer.ark); same leaf order.
+    const c = offerContract({ maker, epoch, asset: usd, ...renew }, { key: chain.server, exitDelaySeconds: exitSeconds });
+    return { ...ctx, fill: c.fill, tree: c.tree, address: c.address('tark', chain.server), cosigner, compiled: true, contract: c };
+  }
   const fill: [Uint8Array, Uint8Array] = [fillScript(ctx, SELL_BTC), fillScript(ctx, SELL_USD)];
-  const leaf = cosigner === 'arkd' ? arkdCovenantLeaf : covenantLeaf;
-  const tree = new VtxoScript([...fill.map(s => leaf(chain, s)), ownerLeaf(chain, maker), exitLeaf(maker, exitSeconds),
+  const tree = new VtxoScript([...fill.map(s => covenantLeaf(chain, s)), ownerLeaf(chain, maker), exitLeaf(maker, exitSeconds),
     ...(cosigner === 'both' ? fill.map(s => arkdCovenantLeaf(chain, s)) : [])]);
   return { ...ctx, fill, tree, address: tree.address('tark', chain.server).encode(), cosigner };
 }
@@ -183,8 +196,9 @@ export function walletInput(coin: ExtendedVirtualCoin, signer: SingleKey): TxInp
   return { coin, tapTree: coin.tapTree, tapLeafScript: coin.forfeitTapLeafScript, signer };
 }
 /** The owner leaf of a covenant VTXO (maker + server), signed by the maker. */
-export function ownerInput(coin: Coin, tree: VtxoScript, signer: SingleKey): TxInput {
-  return { coin, tapTree: tree.encode(), tapLeafScript: leafAt(tree, LEAF.owner), signer };
+export function ownerInput(coin: Coin, offer: Pick<Offer, 'tree' | 'contract'>, signer: SingleKey): TxInput {
+  const leaf = offer.contract ? offer.contract.leaf('owner') : leafAt(offer.tree, LEAF.owner);
+  return { coin, tapTree: offer.tree.encode(), tapLeafScript: leaf, signer };
 }
 export interface TxOutput { script: Uint8Array; amount: bigint; assets?: { assetId: string; amount: bigint }[] }
 
@@ -235,7 +249,8 @@ export function makerLeg(p: FillPlan & { via?: Cosigner }): { input: TxInput; ch
   const usdOut = sellBtc ? usd + p.received : usd - p.sold;
   return {
     // A 'both' tree spends the arkd-cosigned Fill leaf when the fill goes to arkd.
-    input: covenantInput(p.coin, p.offer.tree, p.offer.fill[p.quote.side], [p.signature, p.message],
+    input: covenantInput(p.coin, p.offer.tree, p.offer.fill[p.quote.side],
+      p.offer.compiled ? [p.message, p.signature] : [p.signature, p.message],
       p.offer.cosigner === 'both' && p.via === 'arkd' ? arkdFillLeaf(p.quote.side) : p.quote.side),
     change: { script: p.offer.tree.pkScript, amount: satsOut, assets: usdOut > 0n ? [{ assetId: p.offer.usd, amount: usdOut }] : [] },
   };
@@ -269,7 +284,7 @@ export async function sweepOffer(chain: Chain, offer: Offer, w: TestWallet, chun
     const part = coins.slice(i, i + chunk);
     const assets = new Map<string, bigint>();
     for (const c of part) for (const a of c.assets ?? []) assets.set(a.assetId, (assets.get(a.assetId) ?? 0n) + BigInt(a.amount));
-    const built = await buildTx(chain, part.map(c => ownerInput(c, offer.tree, w.identity)),
+    const built = await buildTx(chain, part.map(c => ownerInput(c, offer, w.identity)),
       [{ script: w.pkScript, amount: part.reduce((s, c) => s + BigInt(c.value), 0n), assets: [...assets].map(([assetId, amount]) => ({ assetId, amount })) }]);
     await submitToArkd(chain, built.arkTx, built.checkpoints);
   }

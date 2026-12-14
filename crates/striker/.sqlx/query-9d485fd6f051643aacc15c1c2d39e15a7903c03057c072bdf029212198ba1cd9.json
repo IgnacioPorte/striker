@@ -1,0 +1,146 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT offer_script, state, coin, expires_at, deadline, intent_id, fee, attempts,\n                      retry_at, error, renewed\n               FROM renewals ORDER BY offer_script",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "offer_script",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "renewals",
+            "name": "offer_script"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "renewals",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "coin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "renewals",
+            "name": "coin"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "expires_at",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "renewals",
+            "name": "expires_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "deadline",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "renewals",
+            "name": "deadline"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "intent_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "renewals",
+            "name": "intent_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "fee",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "renewals",
+            "name": "fee"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "attempts",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "renewals",
+            "name": "attempts"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "retry_at",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "renewals",
+            "name": "retry_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "error",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "renewals",
+            "name": "error"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "renewed",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "renewals",
+            "name": "renewed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "9d485fd6f051643aacc15c1c2d39e15a7903c03057c072bdf029212198ba1cd9"
+}

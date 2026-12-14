@@ -1,0 +1,254 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT script, maker, epoch, asset, renew_striker, renew_window, max_fee, rate_num,\n                      rate_den, floor, min_fill, expiry, message, signature, coin, sats, units,\n                      prev_tx, expires_at, renewing\n               FROM offers ORDER BY maker, epoch, asset",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "script",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "offers",
+            "name": "script"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "maker",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "offers",
+            "name": "maker"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "epoch",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "offers",
+            "name": "epoch"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "asset",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "offers",
+            "name": "asset"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "renew_striker",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "offers",
+            "name": "renew_striker"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "renew_window",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "offers",
+            "name": "renew_window"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "max_fee",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "offers",
+            "name": "max_fee"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "rate_num",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "offers",
+            "name": "rate_num"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "rate_den",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "offers",
+            "name": "rate_den"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "floor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "offers",
+            "name": "floor"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "min_fill",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "offers",
+            "name": "min_fill"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "expiry",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "offers",
+            "name": "expiry"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "message",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "offers",
+            "name": "message"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "signature",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "offers",
+            "name": "signature"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "coin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "offers",
+            "name": "coin"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "sats",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "offers",
+            "name": "sats"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "units",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "offers",
+            "name": "units"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "prev_tx",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "offers",
+            "name": "prev_tx"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "expires_at",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "offers",
+            "name": "expires_at"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "renewing",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "offers",
+            "name": "renewing"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "1c97b59f9d34119e41151d503dc99ef67211c83e6481de632921a2eaad3623ac"
+}

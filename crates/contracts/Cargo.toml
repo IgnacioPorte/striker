@@ -1,0 +1,19 @@
+[package]
+name = "striker-contracts"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "Loads the shared arkadec contract artifacts (contracts/*.json) into scripts, taproot trees and addresses"
+
+# Every crate below is already a dependency of ark-core; pinned to the versions it resolves.
+[dependencies]
+ark-core.workspace = true
+ark-script.workspace = true
+bitcoin = "=0.32.102"
+hex = "=0.4.3"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+thiserror = "=1.0.69"
+
+[lints]
+workspace = true

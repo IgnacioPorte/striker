@@ -11,3 +11,5 @@ dist/
 *.moved-to-prod/
 playwright-report/
 test-results/
+
+target/

@@ -1,0 +1,44 @@
+{
+  "incremental": true,
+  "lineWidth": 100,
+  "typescript": {
+    "lineWidth": 120,
+    "quoteStyle": "preferSingle"
+  },
+  "json": {},
+  "markdown": {},
+  "toml": {},
+  "includes": [
+    "**/*.{ts,mts,mjs,rs,json,md,toml}"
+  ],
+  "excludes": [
+    "**/node_modules",
+    "**/target",
+    "**/package-lock.json",
+    "spike",
+    "archive",
+    "contracts/offer.json",
+    "contracts/intents",
+    "contracts/vectors",
+    "crates/maker/.sqlx",
+    "crates/striker/.sqlx",
+    ".claude"
+  ],
+  "exec": {
+    "commands": [
+      {
+        "command": "./scripts/rustfmt-nightly.sh --config-path rustfmt.toml",
+        "exts": [
+          "rs"
+        ]
+      }
+    ]
+  },
+  "plugins": [
+    "https://plugins.dprint.dev/typescript-0.104.1.wasm",
+    "https://plugins.dprint.dev/json-0.17.4.wasm",
+    "https://plugins.dprint.dev/markdown-0.15.3.wasm",
+    "https://plugins.dprint.dev/toml-0.5.4.wasm",
+    "https://plugins.dprint.dev/exec-0.4.3.json@42343548b8022c99b1d750be6b894fe6b6c7ee25f72ae9f9082226dd2e515072"
+  ]
+}
