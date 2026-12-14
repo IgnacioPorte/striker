@@ -95,6 +95,30 @@ pub struct RenewalRow {
     pub renewed: Option<String>,
 }
 
+/// One event of the public log (`migrations/0002_events.sql`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EventRow {
+    /// Its cursor; ignored on insert.
+    pub seq: u64,
+    pub kind: String,
+    pub offer_id: String,
+    pub trade_id: Option<String>,
+    pub state: Option<String>,
+    pub txid: Option<String>,
+    /// `txid:vout`.
+    pub old_coin: Option<String>,
+    pub new_coin: Option<String>,
+    pub time: u64,
+    pub body: String,
+}
+
+/// Which events a replay wants: every trade, and everything about these offers.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct EventFilter {
+    pub trades: bool,
+    pub offers: Vec<String>,
+}
+
 /// What one write changes, applied in one transaction.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Changes {
@@ -467,6 +491,108 @@ impl Store {
     }
 }
 
+impl Store {
+    /// Appends `events` in one transaction, in order; returns their cursors.
+    pub async fn append_events(&self, events: &[EventRow]) -> Result<Vec<u64>> {
+        let mut tx = self.pool.begin().await.context("store: begin")?;
+        let mut seqs = Vec::with_capacity(events.len());
+        for e in events {
+            let seq = sqlx::query_scalar!(
+                r#"INSERT INTO events
+                     (kind, offer_id, trade_id, state, txid, old_coin, new_coin, time, body)
+                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                   RETURNING seq"#,
+                e.kind,
+                e.offer_id,
+                e.trade_id,
+                e.state,
+                e.txid,
+                e.old_coin,
+                e.new_coin,
+                int(e.time, "time")?,
+                e.body
+            )
+            .fetch_one(&mut *tx)
+            .await
+            .context("store: append event")?;
+            seqs.push(uint(seq, "seq")?);
+        }
+        tx.commit().await.context("store: commit events")?;
+        Ok(seqs)
+    }
+
+    /// The events after cursor `since` that `filter` wants, oldest first, at most `limit`.
+    pub async fn events_since(
+        &self,
+        since: u64,
+        filter: &EventFilter,
+        limit: u32,
+    ) -> Result<Vec<EventRow>> {
+        let rows = sqlx::query!(
+            r#"SELECT seq, kind, offer_id, trade_id, state, txid, old_coin, new_coin, time, body
+               FROM events
+               WHERE seq > $1 AND (($2 AND kind = 'trade') OR offer_id = ANY($3))
+               ORDER BY seq
+               LIMIT $4"#,
+            int(since, "since")?,
+            filter.trades,
+            &filter.offers,
+            i64::from(limit)
+        )
+        .fetch_all(&self.pool)
+        .await
+        .context("store: events")?;
+        rows.into_iter()
+            .map(|r| {
+                Ok(EventRow {
+                    seq: uint(r.seq, "seq")?,
+                    kind: r.kind,
+                    offer_id: r.offer_id,
+                    trade_id: r.trade_id,
+                    state: r.state,
+                    txid: r.txid,
+                    old_coin: r.old_coin,
+                    new_coin: r.new_coin,
+                    time: uint(r.time, "time")?,
+                    body: r.body,
+                })
+            })
+            .collect()
+    }
+
+    /// The latest event of every trade that has not settled or failed.
+    pub async fn open_trades(&self) -> Result<Vec<EventRow>> {
+        let rows = sqlx::query!(
+            r#"SELECT seq, kind, offer_id, trade_id, state, txid, old_coin, new_coin, time, body
+               FROM events e
+               WHERE state IN ('matched', 'submitted')
+                 AND NOT EXISTS (
+                   SELECT 1 FROM events f WHERE f.trade_id = e.trade_id AND f.seq > e.seq
+                 )
+               ORDER BY seq"#
+        )
+        .fetch_all(&self.pool)
+        .await
+        .context("store: open trades")?;
+        rows.into_iter()
+            .map(|r| {
+                Ok(EventRow {
+                    seq: uint(r.seq, "seq")?,
+                    kind: r.kind,
+                    offer_id: r.offer_id,
+                    trade_id: r.trade_id,
+                    state: r.state,
+                    txid: r.txid,
+                    old_coin: r.old_coin,
+                    new_coin: r.new_coin,
+                    time: uint(r.time, "time")?,
+                    body: r.body,
+                })
+            })
+            .collect()
+    }
+}
+
 /// Against a real Postgres, only when `STRIKER_TEST_DATABASE_URL` names a server (e.g.
 /// `postgres://postgres:pw@127.0.0.1:5432`); without it these pass vacuously, as in CI. Each test
 /// runs in a database of its own, created and dropped here.
@@ -633,6 +759,72 @@ mod tests {
         assert_eq!(l.swaps.len(), 2, "quoted a, and b settled at 200");
         assert_eq!(l.swaps[1], settled);
 
+        drop_db(store, &url).await;
+    }
+
+    fn event(kind: &str, offer: &str, trade: Option<(&str, &str)>) -> EventRow {
+        EventRow {
+            seq: 0,
+            kind: kind.into(),
+            offer_id: offer.into(),
+            trade_id: trade.map(|(t, _)| t.into()),
+            state: trade.map(|(_, s)| s.into()),
+            txid: Some("tx".into()),
+            old_coin: Some("old:0".into()),
+            new_coin: Some("tx:0".into()),
+            time: 5,
+            body: format!("{kind}-{offer}-{trade:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn appends_replays_and_finds_open_trades() {
+        let Some((store, url)) = fresh("events").await else {
+            return;
+        };
+        let rows = vec![
+            event("trade", "a", Some(("t1", "matched"))),
+            event("trade", "a", Some(("t1", "submitted"))),
+            event("renewal", "b", None),
+            event("trade", "b", Some(("t2", "matched"))),
+            event("trade", "a", Some(("t1", "settled"))),
+        ];
+        let seqs = store.append_events(&rows).await.expect("append");
+        assert!(seqs.windows(2).all(|w| w[0] < w[1]), "{seqs:?}");
+
+        let all = EventFilter {
+            trades: true,
+            offers: vec!["b".into()],
+        };
+        let got = store.events_since(0, &all, 100).await.expect("replay");
+        assert_eq!(got.len(), 5);
+        assert_eq!(got[2].seq, seqs[2]);
+        assert_eq!(got[2].body, rows[2].body);
+        let after = store
+            .events_since(seqs[2], &all, 100)
+            .await
+            .expect("replay");
+        assert_eq!(
+            after.iter().map(|e| e.seq).collect::<Vec<_>>(),
+            seqs[3..].to_vec()
+        );
+        let offer_a = EventFilter {
+            trades: false,
+            offers: vec!["a".into()],
+        };
+        assert_eq!(
+            store.events_since(0, &offer_a, 100).await.expect("a").len(),
+            3
+        );
+        assert_eq!(
+            store.events_since(0, &all, 2).await.expect("limit").len(),
+            2
+        );
+
+        let open = store.open_trades().await.expect("open");
+        assert_eq!(open.len(), 1, "t1 settled; t2 is open");
+        assert_eq!(open[0].trade_id.as_deref(), Some("t2"));
+        assert_eq!(open[0].old_coin.as_deref(), Some("old:0"));
         drop_db(store, &url).await;
     }
 

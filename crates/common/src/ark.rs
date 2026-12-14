@@ -171,25 +171,56 @@ pub async fn submit_and_finalize(
     ark_tx: Psbt,
     checkpoints: Vec<Psbt>,
 ) -> Result<Txid> {
+    let submitted = submit(client, ark_tx, checkpoints).await?;
+    finalize(client, submitted).await
+}
+
+/// An Arkade transaction arkd accepted, not yet finalized.
+pub struct Submitted {
+    txid: Txid,
+    /// arkd's co-signed checkpoints with ours merged in; none if arkd finalized it already.
+    checkpoints: Option<Vec<Psbt>>,
+}
+
+/// Submits a fully signed Arkade transaction and its checkpoints to arkd.
+pub async fn submit(
+    client: &ark_grpc::Client,
+    ark_tx: Psbt,
+    checkpoints: Vec<Psbt>,
+) -> Result<Submitted> {
     let txid = ark_tx.unsigned_tx.compute_txid();
     let res = client
         .submit_offchain_transaction_request(ark_tx, checkpoints.clone())
         .await
         .context("arkd submitTx")?;
-    if !res.finalized {
-        // Merge our signatures into arkd's co-signed checkpoints and finalize.
-        let mut fin = res.signed_checkpoint_txs;
-        for (theirs, ours) in fin.iter_mut().zip(&checkpoints) {
-            for (inp, mine) in theirs.inputs.iter_mut().zip(&ours.inputs) {
-                inp.tap_script_sigs.extend(mine.tap_script_sigs.clone());
-            }
+    if res.finalized {
+        return Ok(Submitted {
+            txid,
+            checkpoints: None,
+        });
+    }
+    // Merge our signatures into arkd's co-signed checkpoints.
+    let mut fin = res.signed_checkpoint_txs;
+    for (theirs, ours) in fin.iter_mut().zip(&checkpoints) {
+        for (inp, mine) in theirs.inputs.iter_mut().zip(&ours.inputs) {
+            inp.tap_script_sigs.extend(mine.tap_script_sigs.clone());
         }
+    }
+    Ok(Submitted {
+        txid,
+        checkpoints: Some(fin),
+    })
+}
+
+/// Finalizes a submitted Arkade transaction: once this returns, arkd has settled it.
+pub async fn finalize(client: &ark_grpc::Client, s: Submitted) -> Result<Txid> {
+    if let Some(fin) = s.checkpoints {
         client
-            .finalize_offchain_transaction(txid, fin)
+            .finalize_offchain_transaction(s.txid, fin)
             .await
             .context("arkd finalizeTx")?;
     }
-    Ok(txid)
+    Ok(s.txid)
 }
 
 /// The transactions that created `outpoints`, for the `prevarktx` PSBT field arkd's script

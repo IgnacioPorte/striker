@@ -32,7 +32,9 @@
 //!   recorded on it, it settled; spent otherwise, it failed. Quotes stay quoted: the deposit
 //!   watcher picks up a deposit funded in time, even while Striker was down;
 //! - a renewal that was in flight becomes `unknown` and is resolved from the indexer once arkd has
-//!   had time to run or drop its batch (`batch_timeout`), the offer off the book meanwhile.
+//!   had time to run or drop its batch (`batch_timeout`), the offer off the book meanwhile;
+//! - a trade the event log shows `matched` or `submitted` settled if its round's transaction spent
+//!   the offer's coin, and failed otherwise ([`crate::events`]).
 
 use crate::ark;
 use crate::book::Allocation;
@@ -97,6 +99,10 @@ impl Persister {
             store,
             written: tokio::sync::Mutex::new(Written::default()),
         }
+    }
+
+    pub fn store(&self) -> &Store {
+        &self.store
     }
 }
 
@@ -543,6 +549,11 @@ impl Striker {
             ));
         }
         self.reconcile(now).await?;
+        // Trades a stop left open are settled or failed from the indexer. Not fatal: they stay
+        // open until the next start.
+        if let Err(e) = self.close_open_trades().await {
+            self.log(format!("restore: open trades: {e}"));
+        }
         self.flush().await
     }
 
