@@ -13,6 +13,8 @@ export interface TakerAOrder {
   amount: bigint;
   /** The most sats the client accepts to pay into the deposit. */
   maxFromAmount: bigint;
+  /** Names the payout's carrier in the RFQ (`profile.carrier`); the quote must echo it. */
+  carrier?: 'purchase' | { quoteId: string; taxiUrl: string; taxiKey: string };
 }
 
 /** Starts a Taker A with a fresh key, funds its wallet from the faucet, and lets it trade once. */
@@ -37,6 +39,7 @@ export async function takerA(env: Env, order: TakerAOrder, label = 'taker A', op
       wantAsset: order.wantAsset,
       amount: order.amount.toString(),
       maxFromAmount: order.maxFromAmount.toString(),
+      ...(order.carrier === undefined ? {} : { carrier: order.carrier }),
       needSats: needSats.toString(),
       gate: opts.gate ?? false,
     }),

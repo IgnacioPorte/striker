@@ -227,6 +227,12 @@ Parameters: `receive_address`, `refund_address`, `fee_address`, `sell_asset`, `b
 Quoted amounts never include carrier dust. Every output's dust is paid by whoever owns that
 output. The dust value comes from arkd's `/v1/info` at runtime (currently 330 sats on mainnet and Mutinynet).
 
+Intents RFQ (Taker A): the client's asset payout carries the dust, priced into the quote
+(`carrier_sats`). A request naming that carrier in `profile.carrier` (intent-solver#421) is served
+for `mode: "purchase"` only, echoed in the quote's `profile.carrier`, with 30 s added to the quote's
+life because Ark Labs' client stops funding a carrier quote 30 s before it lapses. `recycle` /
+`recycle_receiver` need an Arkade Taxi (#14) and are refused as `unsupported_payload`.
+
 | Taker action                           | Taker outputs                                                                                  |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Sell Y of S sats for stables           | stables + **D** (taker's sats) · BTC change `S − Y − D − fee` (dropped and sold if below dust) |
