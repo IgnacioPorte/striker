@@ -26,6 +26,13 @@ use tokio_tungstenite::WebSocketStream;
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 const BIN: &str = env!("CARGO_BIN_EXE_striker-mock-maker");
 const DEADLINE: Duration = Duration::from_secs(10);
+// SHA-256 of five little-endian u64 values: 1, 100, 990_000, 2_000, 1_800_000_003.
+const QUOTE_A_HASH: &str = "bc9a8b8d5202f6e3f4c73f1112303373726265a98c3761ac846fe9b18c899b32";
+// The deterministic fixture's original signature for A on the first offer.
+const QUOTE_A_SIGNATURE: &str = concat!(
+    "6ee38273e68551575e533cc52231cd48ab1ee7e02d21d12f37d7a7727dd69d6c89",
+    "ed99edcd89c7dee9a835ee2204cd3932a0fa64019f923285cf4ef50afe5df4",
+);
 
 struct Mock {
     child: Child,
@@ -151,7 +158,10 @@ fn command(id: &str, rate: &str) -> Value {
 }
 
 fn fill(trade_id: &str, quote: &Value, sats: &str) -> Value {
-    json!({"tradeId": trade_id, "quoteId": quote["quoteId"], "sats": sats, "units": "2000"})
+    json!({
+        "tradeId": trade_id, "offerId": quote["offerId"], "quoteId": quote["quoteId"],
+        "sats": sats, "units": "2000",
+    })
 }
 
 #[tokio::test]
@@ -163,6 +173,7 @@ async fn replacement_keeps_quote_a_identity_on_live_delivery_and_replay() {
         let id = offer["offerId"].as_str().expect("offer ID");
         let path = format!("/v1/quotes/{id}");
         let a = mock.accepted_quote(&path, "a", "1").await;
+        assert_eq!(a["quoteId"], QUOTE_A_HASH);
         let (status, error) = mock
             .http(Method::POST, &path, Some(command("stale-b", "2")))
             .await;
@@ -279,6 +290,85 @@ async fn replacement_keeps_quote_a_identity_on_live_delivery_and_replay() {
 }
 
 #[tokio::test]
+async fn identical_quote_messages_are_scoped_by_offer() {
+    tokio::time::timeout(DEADLINE, async {
+        let mock = Mock::start().await;
+        let inventory = mock.ok(Method::GET, "/v1/inventory", None).await;
+        let [first, second] = inventory["offers"].as_array().expect("offers").as_slice() else {
+            panic!("expected two fixture offers");
+        };
+        let first_id = first["offerId"].as_str().expect("first offer ID");
+        let second_id = second["offerId"].as_str().expect("second offer ID");
+        assert_ne!(first_id, second_id);
+        let first_path = format!("/v1/quotes/{first_id}");
+        let second_path = format!("/v1/quotes/{second_id}");
+        let a = mock.accepted_quote(&first_path, "same-command", "1").await;
+        let other = mock.accepted_quote(&second_path, "same-command", "1").await;
+        assert_eq!(a["offerId"], first_id);
+        assert_eq!(other["offerId"], second_id);
+        assert_eq!(a["quoteId"], QUOTE_A_HASH);
+        assert_eq!(other["quoteId"], QUOTE_A_HASH);
+        assert_eq!(a["signature"], QUOTE_A_SIGNATURE);
+        assert_ne!(other["signature"], a["signature"]);
+        assert_eq!(
+            other["signature"]
+                .as_str()
+                .expect("Schnorr signature")
+                .len(),
+            128
+        );
+
+        mock.ok(Method::POST, "/mock/advance", Some(json!({"seconds": "1"})))
+            .await;
+        let replacement = mock.accepted_quote(&first_path, "replacement", "2").await;
+        assert_ne!(replacement["quoteId"], a["quoteId"]);
+        let mut cross_offer = fill("wrong-offer", &replacement, "40");
+        cross_offer["offerId"] = json!(second_id);
+        let (status, error) = mock
+            .http(Method::POST, "/mock/fill", Some(cross_offer))
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(error["error"]["code"], "unknown_quote");
+
+        let mut second_only = mock
+            .subscribe(json!([format!("offer:{second_id}")]), None)
+            .await;
+        assert_eq!(
+            recv(&mut second_only).await,
+            json!({"type": "replayComplete", "cursor": null})
+        );
+        let fill_a = mock
+            .ok(Method::POST, "/mock/fill", Some(fill("old-a", &a, "21")))
+            .await;
+        let fill_other = mock
+            .ok(
+                Method::POST,
+                "/mock/fill",
+                Some(fill("other", &other, "22")),
+            )
+            .await;
+        assert_eq!(fill_a["offerId"], first_id);
+        assert_eq!(fill_a["assetId"], first["assetId"]);
+        assert_eq!(fill_a["quote"], a);
+        assert_eq!(fill_other["offerId"], second_id);
+        assert_eq!(fill_other["assetId"], second["assetId"]);
+        assert_eq!(fill_other["quote"], other);
+        assert_eq!(recv(&mut second_only).await, fill_other);
+        let mut replay = mock
+            .subscribe(json!([format!("offer:{first_id}")]), None)
+            .await;
+        assert_eq!(recv(&mut replay).await, fill_a);
+        assert_eq!(
+            recv(&mut replay).await,
+            json!({"type": "replayComplete", "cursor": fill_other["cursor"]})
+        );
+        mock.stop().await;
+    })
+    .await
+    .expect("two-offer quote attribution completed before deadline");
+}
+
+#[tokio::test]
 async fn pause_blocks_new_quotes_but_keeps_old_quote_fillable_until_expiry() {
     tokio::time::timeout(DEADLINE, async {
         let mock = Mock::start().await;
@@ -392,6 +482,8 @@ async fn lost_quote_reply_reuses_original_signature_and_outcome() {
         assert_eq!(status, StatusCode::OK, "{recovered}");
         assert_eq!(recovered["rest"], "accepted");
         assert_eq!(recovered["quote"], signed["outstandingQuotes"][0]);
+        assert_eq!(recovered["quote"]["quoteId"], QUOTE_A_HASH);
+        assert_eq!(recovered["quote"]["signature"], QUOTE_A_SIGNATURE);
         assert_eq!(recovered["quote"]["expiry"], "1800000003");
         let (status, conflict) = mock
             .http(Method::POST, &path, Some(command("lost-a", "2")))

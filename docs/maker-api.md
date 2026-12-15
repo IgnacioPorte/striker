@@ -41,7 +41,8 @@ it does not submit anything. For example, with 1,000,000 units on the offer and 
   "rest": "accepted",
   "quote": {
     "offerId": "<offer-script>",
-    "quoteId": "<signature-a>",
+    "quoteId": "bc9a8b8d5202f6e3f4c73f1112303373726265a98c3761ac846fe9b18c899b32",
+    "signature": "<signature-a>",
     "side": "buyBtc",
     "rate": { "num": "1", "den": "100" },
     "floor": "990000",
@@ -61,12 +62,18 @@ instruction, not a retry. Serialize new instructions for an offer: the ID is not
 mechanism. The real maker must keep this binding and the original signature across ordinary
 restarts, recording it before submitting the signed quote to Striker.
 
-`quoteId` is the lowercase 64-byte Schnorr signature, also the identity used by the current
-maker store to mark a signed quote accepted. The mock signs with the shared `striker/quote/v2`
-encoding and a deterministic test key. The signed `expiry` doubles as the quote's revision:
-it must advance strictly for each asset. It is not a trade ID or cursor. The mock rejects a
-command whose `now + ttlSecs` is not later than the last signed expiry (`409 stale_quote`),
-rather than silently lengthening the requested risk window.
+A quote reference is the pair `(offerId, quoteId)`. `quoteId` is the lowercase hex SHA-256 of
+exactly the canonical 40-byte quote message: `rate.num`, `rate.den`, `floor`, `minFill` and
+`expiry`, each an unsigned 64-bit little-endian integer. This matches the [upstream trade feed proposal](https://github.com/satoraHQ/striker/pull/13). It is not a hash of JSON, of the
+signature, or the tagged BIP340 signing digest. Identical messages on different offers share
+one hash, so never use `quoteId` alone to find a quote.
+
+`signature` separately carries the lowercase hex of the original 64-byte Schnorr signature.
+The mock signs with the shared `striker/quote/v2` encoding and a deterministic test key. The
+existing real maker uses the signature to record Striker's acceptance; this draft does not
+change that store. The signed `expiry` advances strictly for each asset and is the quote's
+revision, not a trade ID or cursor. The mock rejects a command whose `now + ttlSecs` is not
+later than the last signed expiry (`409 stale_quote`), rather than extending the risk window.
 
 For example, advance one second and request rate `2/100` with `commandId: "quote-b"` and the
 same lifetime. The new quote B has a different `quoteId` and expiry `1800000004`. B supersedes A for new quoting, but does
@@ -114,6 +121,12 @@ without subtracting pending projected deltas. Before the example fill the mock r
       "assetId": "01010101010101010101010101010101010101010101010101010101010101010000",
       "sats": "100000",
       "units": "1000000"
+    },
+    {
+      "offerId": "<second-offer-script>",
+      "assetId": "02020202020202020202020202020202020202020202020202020202020202020000",
+      "sats": "100000",
+      "units": "1000000"
     }
   ]
 }
@@ -130,7 +143,8 @@ order, pending trades, and `verifiedHead` (the verified journal head at the same
   "outstandingQuotes": [
     {
       "offerId": "<offer-script>",
-      "quoteId": "<signature-a>",
+      "quoteId": "bc9a8b8d5202f6e3f4c73f1112303373726265a98c3761ac846fe9b18c899b32",
+      "signature": "<signature-a>",
       "side": "buyBtc",
       "rate": { "num": "1", "den": "100" },
       "floor": "990000",
@@ -211,7 +225,8 @@ meets A's 20-sat minimum, not B's 40-sat minimum:
   "units": "2000",
   "quote": {
     "offerId": "<offer-script>",
-    "quoteId": "<signature-a>",
+    "quoteId": "bc9a8b8d5202f6e3f4c73f1112303373726265a98c3761ac846fe9b18c899b32",
+    "signature": "<signature-a>",
     "side": "buyBtc",
     "rate": { "num": "1", "den": "100" },
     "floor": "990000",
@@ -224,8 +239,8 @@ meets A's 20-sat minimum, not B's 40-sat minimum:
 ```
 
 If the client disconnects before checkpointing `fill-a`, subscribing again from its previous
-cursor (or from the start) delivers the same event, with the same `tradeId`, cursor, A quote,
-amounts and verification time. Reconnecting with `since` set to that event's cursor skips A and
+cursor (or from the start) delivers the same event, with the same `tradeId`, cursor, A's
+`(offerId, quoteId)` and signature, amounts and verification time. Reconnecting with `since` set to that event's cursor skips A and
 delivers only later events. Replay does not re-check the quote against the current time.
 
 One immutable `tradeId` identifies one offer fill within a maker's durable history, not one
@@ -254,8 +269,8 @@ cargo test -p striker-mock-maker --test local_api
 ```
 
 The mock prints a JSON `ready` event with the HTTP `api` base URL. Use port `0` for an ephemeral
-port. It starts with one offer (discover its ID through inventory), no quotes or trades, and a
-manual clock at `1800000000`. These deterministic test-driver commands are **not** on the
+port. It starts with two offers on distinct assets (discover their IDs through inventory), no
+quotes or trades, and a manual clock at `1800000000`. These deterministic test-driver commands are **not** on the
 proposed real API:
 
 - `POST /mock/advance` with `{"seconds":"1"}` advances the monotonic fixture clock and returns
@@ -263,11 +278,11 @@ proposed real API:
 - `POST /mock/next-rest` with `{"rest":"unknown"}` or `{"rest":"rejected"}` sets the simulated
   rest outcome for the next newly signed quote only. `{"rest":"accepted"}` restores the default.
 - `POST /mock/match` with
-  `{"tradeId":"fill-a","quoteId":"<signature-a>","sats":"21","units":"2000"}` records a match
-  against that signed quote. The one-offer fixture allows one pending match at a time and
-  does not change actual balances at match or submission. Trade IDs must be unique within the
-  fixture, even after failure. New matches reject unknown or expired signatures and amounts
-  outside the signed conditions.
+  `{"tradeId":"fill-a","offerId":"<offer-script>","quoteId":"<quote-message-hash>","sats":"21","units":"2000"}`
+  records a match against that offer's signed quote. The fixture allows one pending match per
+  offer and does not change actual balances at match or submission. Trade IDs must be unique
+  within the fixture, even after failure. New matches reject an unknown offer, a quote hash
+  not signed for that offer, an expired quote, or amounts outside the signed conditions.
 - `POST /mock/trades/fill-a` with `{"state":"submitted"}` advances that match. Use
   `{"state":"verified"}` after submission to apply the fill and append the event, or
   `{"state":"failed"}` from either pending state to release it without a verified event.

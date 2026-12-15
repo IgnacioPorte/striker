@@ -248,18 +248,44 @@ enum ClientMessage {
     },
 }
 
-fn subscribe(app: &App, text: &str) -> Result<usize, ApiError> {
+struct Subscription {
+    position: usize,
+    topics: Vec<String>,
+}
+
+impl Subscription {
+    fn includes(&self, entry: &Value) -> bool {
+        self.topics.iter().any(|topic| {
+            topic == "trades"
+                || topic
+                    .strip_prefix("offer:")
+                    .is_some_and(|id| entry["offerId"] == id)
+        })
+    }
+}
+
+fn subscribe(app: &App, text: &str) -> Result<Subscription, ApiError> {
     let ClientMessage::Subscribe { topics, since } = serde_json::from_str(text)
         .map_err(|e| ApiError::bad("invalid_subscription", e.to_string()))?;
-    let offer_topic = format!("offer:{}", app.fixture().offer_id);
-    // The fixture has just one offer, so both valid topics select the same journal.
-    if topics.is_empty() || topics.iter().any(|t| t != "trades" && t != &offer_topic) {
+    let supported = {
+        let fixture = app.fixture();
+        topics.iter().all(|topic| {
+            topic == "trades"
+                || topic
+                    .strip_prefix("offer:")
+                    .is_some_and(|id| fixture.has_offer(id))
+        })
+    };
+    if topics.is_empty() || !supported {
         return Err(ApiError::bad(
             "invalid_subscription",
-            "select trades or the fixture's offer topic",
+            "select trades or an offer topic from this maker",
         ));
     }
-    app.position(since.as_deref())
+    Ok(Subscription {
+        position: app.position(since.as_deref())?,
+        topics,
+    })
 }
 
 async fn trade_session(socket: &mut WebSocket, app: App) {
@@ -269,8 +295,8 @@ async fn trade_session(socket: &mut WebSocket, app: App) {
     let Some(Ok(Message::Text(text))) = socket.recv().await else {
         return;
     };
-    let mut position = match subscribe(&app, &text) {
-        Ok(position) => position,
+    let mut subscription = match subscribe(&app, &text) {
+        Ok(subscription) => subscription,
         Err(err) => {
             let mut body = err.body();
             body["type"] = json!("error");
@@ -279,11 +305,15 @@ async fn trade_session(socket: &mut WebSocket, app: App) {
             return;
         }
     };
-    if deliver(socket, &app, &mut position).await.is_err() {
+    if replay(socket, &app, &mut subscription).await.is_err() {
         return;
     }
     loop {
-        if send_entries(socket, &app, &mut position).await.is_err() {
+        let entries = app.fixture().trades[subscription.position..].to_vec();
+        if send_entries(socket, &mut subscription, &entries)
+            .await
+            .is_err()
+        {
             return;
         }
         tokio::select! {
@@ -296,37 +326,34 @@ async fn trade_session(socket: &mut WebSocket, app: App) {
     }
 }
 
-async fn deliver(
+async fn replay(
     socket: &mut WebSocket,
     app: &App,
-    position: &mut usize,
+    subscription: &mut Subscription,
 ) -> Result<(), axum::Error> {
     // Capture the replay boundary before the ACK. Appends after this snapshot are live.
     let (head, entries) = {
         let fixture = app.fixture();
         (
             fixture.trades.last().map(|trade| trade["cursor"].clone()),
-            fixture.trades[*position..].to_vec(),
+            fixture.trades[subscription.position..].to_vec(),
         )
     };
     send(socket, &json!({"type": "subscribed"})).await?;
-    for entry in &entries {
-        send(socket, entry).await?;
-    }
-    *position += entries.len();
+    send_entries(socket, subscription, &entries).await?;
     send(socket, &json!({"type": "replayComplete", "cursor": head})).await
 }
 
 async fn send_entries(
     socket: &mut WebSocket,
-    app: &App,
-    position: &mut usize,
+    subscription: &mut Subscription,
+    entries: &[Value],
 ) -> Result<(), axum::Error> {
-    let entries = app.fixture().trades[*position..].to_vec();
-    for entry in &entries {
+    for entry in entries.iter().filter(|entry| subscription.includes(entry)) {
         send(socket, entry).await?;
     }
-    *position += entries.len();
+    // Even filtered entries advance the position in the maker-global journal.
+    subscription.position += entries.len();
     Ok(())
 }
 
