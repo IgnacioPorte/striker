@@ -13,6 +13,11 @@
 //! Serves `arkade:BTC->arkade:<asset>` (the client pays sats, receives a maker's asset), both
 //! amount sides. A quote reserves the maker's units until `valid_until`; a deposit arkd created
 //! after `valid_until` is never filled (the client reclaims it through `cancel`).
+//!
+//! The client's payout always carries arkd's dust (the carrier), priced into the quote. A request
+//! may name that carrier in `profile.carrier` (intent-solver#421); Striker serves only
+//! `mode: "purchase"` (the solver fronts the dust and prices it in) and echoes it in the quote.
+//! `recycle` / `recycle_receiver` need an Arkade Taxi and are refused.
 
 use crate::ark;
 use crate::book::price_rfq;
@@ -47,6 +52,10 @@ use tokio::sync::mpsc;
 pub const RFQ_DIRECTED_KIND: u32 = 24859;
 /// How long a quote stands (seconds).
 const VALIDITY_SECS: u64 = 30;
+/// Ark Labs' client funds a quote that echoes a carrier only until 30 s before it expires
+/// (`@arkade-os/swap` `quoteArkadeAsset`), so such a quote stands this much longer: the client
+/// gets the same funding window as without a carrier.
+const CARRIER_MARGIN_SECS: u64 = 30;
 /// Events older than this are replays (relays hand stored events to new subscribers); newer than
 /// this ahead of our clock are refused too.
 const MAX_SKEW_SECS: u64 = 30;
@@ -254,7 +263,15 @@ impl Striker {
             }
         };
 
-        let valid_until = now_secs() + VALIDITY_SECS;
+        // `profile.carrier` absent: the carrier is still paid and priced, just not echoed.
+        let purchase = match profile.get("carrier") {
+            None => false,
+            Some(c) if *c == json!({ "mode": "purchase" }) => true,
+            Some(_) => return refuse("unsupported_payload", json!({ "field": "profile.carrier" })),
+        };
+
+        let valid_until =
+            now_secs() + VALIDITY_SECS + if purchase { CARRIER_MARGIN_SECS } else { 0 };
         let carrier = self.info.dust.to_sat();
         let reserved = reserved_units(
             &st.offers,
@@ -315,7 +332,7 @@ impl Striker {
         };
         let address = deposit.instance.address().encode();
         let script = deposit.instance.script_pubkey();
-        let quote = json!({
+        let mut quote = json!({
             "v": 1,
             "type": "rfq_quote",
             "rfq_id": rfq_id,
@@ -328,6 +345,19 @@ impl Striker {
             "contract_version": deposit::VERSION,
             "profile": { "offer_address": address, "offer_pk_script": hex::encode(script.as_bytes()) },
         });
+        if purchase {
+            // As `@arkade-os/swap` `parseCarrierEcho` checks it: exactly these fields; the
+            // physical sats are arkd's dust and equal `carrier_sats`; nothing lent or charged.
+            quote["profile"]["carrier"] = json!({
+                "mode": "purchase",
+                "physical_sats": carrier.to_string(),
+                "priced_sats": carrier.to_string(),
+                "loan_sats": "0",
+                "receipt_sats": "0",
+                "service_fare_sats": "0",
+                "expires_at": valid_until,
+            });
+        }
         self.log(format!(
             "rfq {}: quoted {} sats -> {} units (maker {}, offer {})",
             &rfq_id[..8],

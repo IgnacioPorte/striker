@@ -11,7 +11,14 @@
 //   quote    { rfqId, quote, address, fundAmount }
 //   funded   { txid }
 //   settled  { status }                     the solver's terminal rfq_status reply
-//   error    { name, message }              anything thrown, e.g. AddressMismatch before funding
+//   error    { name, message, reason? }     anything thrown, e.g. AddressMismatch before funding;
+//                                          `reason` is a solver refusal's
+//
+// With `carrier` ("purchase", or a recycle_receiver { quoteId, taxiUrl, taxiKey }), the RFQ names
+// the asset output's carrier in `profile.carrier` and the quote must echo it. The client sends a
+// carrier only on its solver-discovery route (`quoteArkadeAsset`), which needs a solver card;
+// here the request goes through `requestArkadeSwap` and this file adds the carrier and runs the
+// same echo checks with the library's own functions.
 import {
   asset,
   EsploraProvider,
@@ -25,6 +32,12 @@ import {
 import { attesting } from '@arkade-os/swap/advanced';
 import { closeSharedNostrPool, nostrRfqTransport } from '@arkade-os/swap/nostr';
 import { requestArkadeSwap } from '@arkade-os/swap/protocol';
+// Not in the package's public exports; the version is pinned (package.json and lockfile).
+import {
+  encodeCarrierRequest,
+  parseCarrierEcho,
+  parseTopLevelCarrierSats,
+} from './node_modules/@arkade-os/swap/dist/chunk-HEXBGHZD.js';
 
 const cfg = JSON.parse(process.argv[2]);
 const emit = (event, body = {}) =>
@@ -40,6 +53,35 @@ async function until(fn, label, ms = 60_000) {
     await sleep(500);
   }
   throw new Error(`timed out waiting for ${label}`);
+}
+
+/**
+ * Sends `profile.carrier` with each RFQ and checks the quote's echo as `quoteArkadeAsset` does:
+ * `parseCarrierEcho`, physical = arkd's dust = top-level `carrier_sats`, no later than
+ * `valid_until`, and still fundable 30 s before it lapses.
+ */
+function withCarrier(inner, carrier, info) {
+  const expected = carrier === 'purchase' ? { mode: 'purchase' } : { mode: 'recycle_receiver', ...carrier };
+  const requestQuote = inner.requestQuote.bind(inner);
+  return Object.assign(inner, {
+    async requestQuote(request) {
+      const quote = await requestQuote({
+        ...request,
+        profile: { ...request.profile, carrier: encodeCarrierRequest(expected) },
+      });
+      const echo = parseCarrierEcho(quote.profile?.carrier, expected);
+      if (echo.physicalSats !== BigInt(info.dust)) throw new Error('carrier physical differs from server dust');
+      if (echo.expiresAt > quote.valid_until) throw new Error('carrier echo extends solver expiry');
+      if (parseTopLevelCarrierSats(quote.carrier_sats) !== echo.physicalSats) {
+        throw new Error('carrier echo differs from carrier_sats');
+      }
+      if (Date.now() / 1000 >= Math.min(quote.valid_until, echo.expiresAt) - 30) {
+        throw new Error('asset payment terms lapsed before funding');
+      }
+      emit('carrier', { echo });
+      return quote;
+    },
+  });
 }
 
 let wallet, transport;
@@ -75,6 +117,7 @@ try {
     nostrRfqTransport({ relays: cfg.relays, solverPubkey: cfg.solverPubkey, timeoutMs: 15_000 }),
     cfg.solverPubkey,
   );
+  if (cfg.carrier !== undefined) transport = withCarrier(transport, cfg.carrier, await wallet.getOperatorInfo());
   emit('requesting');
   const swap = await requestArkadeSwap(wallet, transport, {
     wantAsset: asset.AssetId.fromString(cfg.wantAsset),
@@ -103,7 +146,11 @@ try {
   );
   emit('settled', { status });
 } catch (e) {
-  emit('error', { name: e?.name ?? 'Error', message: String(e?.message ?? e) });
+  emit('error', {
+    name: e?.name ?? 'Error',
+    message: String(e?.message ?? e),
+    ...(typeof e?.reason === 'string' ? { reason: e.reason } : {}),
+  });
   process.exitCode = 1;
 } finally {
   await transport?.close().catch(() => {});

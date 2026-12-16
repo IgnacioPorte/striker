@@ -153,3 +153,47 @@ test(
     }
   },
 );
+
+test('Taker A buys its carrier: the quote echoes it and the payout holds the dust', {
+  timeout: 300_000,
+}, async () => {
+  const s = await sut([maker()]);
+  const want = 10n * UNIT;
+  const t = await takerA(env, {
+    solverPubkey: s.solverPubkey,
+    wantAsset: usd.assetId,
+    amount: want,
+    maxFromAmount: owed(want) + 2_000n,
+    carrier: 'purchase',
+  });
+  try {
+    // The client's own echo checks passed (client.mjs `withCarrier`).
+    const { echo } = await t.next('carrier');
+    assert.equal(echo.mode, 'purchase');
+    assert.equal(BigInt(echo.physicalSats), env.dust);
+    const { fillTxid, fromAmount } = await settled(t, want);
+    assert.ok(fromAmount >= owed(want) + env.dust, 'the carrier is priced into the deposit');
+    const payout = (await holdings(env, t.address, usd.assetId)).coins.find(c => c.txid === fillTxid);
+    assert.equal(BigInt(payout!.value), env.dust, 'the asset output carries exactly the dust');
+  } finally {
+    await t.stop();
+  }
+});
+
+test('Taker A asking for a Taxi carrier is refused', { timeout: 120_000 }, async () => {
+  const s = await sut([maker()]);
+  const t = await takerA(env, {
+    solverPubkey: s.solverPubkey,
+    wantAsset: usd.assetId,
+    amount: UNIT,
+    maxFromAmount: owed(UNIT) + 2_000n,
+    carrier: { quoteId: 'taxi-quote-1', taxiUrl: 'https://taxi.invalid', taxiKey: '11'.repeat(32) },
+  });
+  try {
+    const e = await t.next('error');
+    assert.equal(e.name, 'SwapRefusal', e.message);
+    assert.equal(e.reason, 'unsupported_payload');
+  } finally {
+    await t.stop();
+  }
+});
