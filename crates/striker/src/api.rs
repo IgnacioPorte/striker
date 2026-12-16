@@ -2,6 +2,7 @@
 
 use crate::ark;
 use crate::canonical::cancel_digest;
+use crate::events;
 use crate::order;
 use crate::order::Rejection;
 use crate::round::book_topic;
@@ -10,6 +11,7 @@ use crate::round::order_topic;
 use crate::round::OrderEntry;
 use crate::round::Reply;
 use crate::round::Striker;
+use crate::store::EventFilter;
 use crate::wire;
 use crate::wire::ClientMessage;
 use crate::wire::ServerMessage;
@@ -232,12 +234,59 @@ async fn session(socket: WebSocket, s: Arc<Striker>) {
     });
     while let Some(Ok(msg)) = stream.next().await {
         match msg {
-            Message::Text(text) => handle(&s, &tx, text.as_str()),
+            Message::Text(text) => handle(&s, &tx, text.as_str()).await,
             Message::Close(_) => break,
             Message::Binary(_) | Message::Ping(_) | Message::Pong(_) => {}
         }
     }
     writer.abort();
+}
+
+/// Subscribes to event topics, first replaying what was stored after `since`. Under the event gate,
+/// so the writer publishes nothing between the replay and the subscription: every event arrives
+/// once, in cursor order.
+async fn subscribe_events(
+    s: &Striker,
+    tx: &mpsc::UnboundedSender<String>,
+    topics: &[String],
+    since: Option<u64>,
+) {
+    let _gate = s.events.gate.lock().await;
+    if let Some(since) = since {
+        let filter = EventFilter {
+            trades: topics.iter().any(|t| t == events::TRADES),
+            offers: topics
+                .iter()
+                .filter_map(|t| t.strip_prefix("offer:"))
+                .map(String::from)
+                .collect(),
+        };
+        match s.replay(since, &filter).await {
+            Ok(replayed) => {
+                for e in &replayed {
+                    if let Ok(text) = serde_json::to_string(e) {
+                        let _ = tx.send(text);
+                    }
+                }
+            }
+            Err(e) => {
+                s.log(format!("events: replay: {e}"));
+                return send(
+                    tx,
+                    &ServerMessage::Error {
+                        order_id: None,
+                        error: wire::ApiError {
+                            code: "unavailable".into(),
+                            message: "cannot replay events now; subscribe again".into(),
+                        },
+                    },
+                );
+            }
+        }
+    }
+    for t in topics {
+        s.hub.subscribe(t, tx.clone());
+    }
 }
 
 fn send(tx: &mpsc::UnboundedSender<String>, m: &ServerMessage) {
@@ -246,7 +295,7 @@ fn send(tx: &mpsc::UnboundedSender<String>, m: &ServerMessage) {
     }
 }
 
-fn handle(s: &Striker, tx: &mpsc::UnboundedSender<String>, text: &str) {
+async fn handle(s: &Striker, tx: &mpsc::UnboundedSender<String>, text: &str) {
     let msg: ClientMessage = match serde_json::from_str(text) {
         Ok(m) => m,
         Err(e) => {
@@ -263,9 +312,17 @@ fn handle(s: &Striker, tx: &mpsc::UnboundedSender<String>, text: &str) {
         }
     };
     match msg {
-        ClientMessage::Subscribe { topics } => {
+        ClientMessage::Subscribe { topics, since } => {
+            let mut events = vec![];
             for topic in topics {
-                if let Some(id) = topic.strip_prefix("order:") {
+                if topic == events::TRADES || topic == events::WITHDRAWALS {
+                    events.push(topic);
+                } else if let Some(offer) = topic.strip_prefix("offer:") {
+                    let offer = offer.to_ascii_lowercase();
+                    if !offer.is_empty() && hex::decode(&offer).is_ok() {
+                        events.push(events::offer_topic(&offer));
+                    }
+                } else if let Some(id) = topic.strip_prefix("order:") {
                     s.hub.subscribe(&order_topic(id), tx.clone());
                     // Replay a pending signing request the client may have missed.
                     if let Some(pending) = lock(&s.state).pending_sign.get(id) {
@@ -285,6 +342,9 @@ fn handle(s: &Striker, tx: &mpsc::UnboundedSender<String>, text: &str) {
                         );
                     }
                 }
+            }
+            if !events.is_empty() {
+                subscribe_events(s, tx, &events, since).await;
             }
         }
         ClientMessage::Signature {

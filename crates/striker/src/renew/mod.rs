@@ -390,6 +390,13 @@ impl Striker {
                     x.renewed = Some(r.coin);
                     x.error = None;
                 }
+                self.renewed(
+                    hex::encode(key.as_bytes()),
+                    target.coin,
+                    r.coin,
+                    r.fee,
+                    Some(r.commitment_txid),
+                );
                 format!(
                     "renew: offer of maker {maker} renewed {} -> {} in commitment {}, paying arkd {} sats",
                     target.coin, r.coin, r.commitment_txid, r.fee
@@ -508,6 +515,14 @@ impl Striker {
             o.renewing = false;
             match renewed {
                 Some((c, prev)) => {
+                    // The batch took what the coin lost, whatever fee was registered.
+                    self.renewed(
+                        hex::encode(key.as_bytes()),
+                        coin,
+                        c.outpoint,
+                        o.sats.saturating_sub(c.amount.to_sat()),
+                        c.commitment_txids.first().copied(),
+                    );
                     o.coin = c.outpoint;
                     o.sats = c.amount.to_sat();
                     o.prev_tx = prev;

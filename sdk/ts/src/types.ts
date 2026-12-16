@@ -79,13 +79,64 @@ export interface SignRequest {
 }
 export type ServerMessage =
   | SignRequest
+  | Event
   | { type: 'book'; offers: BookOffer[] }
   | { type: 'settled'; orderId: string; arkTxid: string }
   | { type: 'rebuilt'; roundId: string }
   | { type: 'expired'; orderId: string }
   | { type: 'error'; orderId?: string; error: { code: string; message: string } };
 
+/** An outpoint. */
+export interface CoinRef {
+  txid: string;
+  vout: number;
+}
+
+export type TradeState = 'matched' | 'submitted' | 'settled' | 'failed';
+
+/** One offer's trade in one round (docs/api.md §6.1), on the topics `trades` and `offer:<offerId>`. */
+export interface TradeEvent {
+  type: 'trade';
+  cursor: number;
+  /** Unix milliseconds. */
+  time: number;
+  tradeId: string;
+  /** The offer's script, hex. */
+  offerId: string;
+  side: 'buyBtc' | 'sellBtc';
+  assetId: string;
+  state: TradeState;
+  /** Sats into the offer and asset units out of it. */
+  sats: string;
+  units: string;
+  quote: { quoteId: string; rate: Rate; expiry: string };
+  /** What the offer holds once the trade settles. */
+  remaining: { sats: string; units: string };
+  /** From `submitted`. */
+  txid?: string;
+  oldCoin?: CoinRef;
+  newCoin?: CoinRef;
+  /** `failed` only: a stable code, and details for humans. */
+  reason?: string;
+  message?: string;
+}
+
+/** Striker renewed an offer's coin (docs/api.md §6.1), on the topic `offer:<offerId>`. */
+export interface RenewalEvent {
+  type: 'renewal';
+  cursor: number;
+  time: number;
+  offerId: string;
+  oldCoin: CoinRef;
+  newCoin: CoinRef;
+  fee: string;
+  /** The batch's commitment transaction. */
+  txid: string;
+}
+
+export type Event = TradeEvent | RenewalEvent;
+
 export type ClientMessage =
-  | { type: 'subscribe'; topics: string[] }
+  | { type: 'subscribe'; topics: string[]; since?: number }
   | { type: 'signature'; roundId: string; orderId: string; arkTx: string; checkpoints: Record<string, string> }
   | { type: 'refuse'; roundId: string; orderId: string; reason: string };

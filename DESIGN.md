@@ -273,6 +273,13 @@ it out (§4).
   with the indexer: offers follow their coin, a deposit spent by its recorded round settled, an
   unspent one goes to the next round. Taker B's orders and the round being signed are not kept; a
   restart ends them, and the takers place their orders again.
+- **Trade reporting.** Makers learn of their fills from Striker's public event log (docs/api.md
+  §6.1): one `trade` per offer per round, `matched` → `submitted` → `settled` (arkd finalized the
+  transaction) or `failed`, and a `renewal` event per renewed coin, so a coin that moved is never
+  ambiguous between a fill and a renewal. Every event is appended to Postgres before it is sent,
+  under one global cursor; a client replays what it missed with `since`, also across a restart.
+  The round's trades are in the log before arkd sees the round, so a restart settles or fails a
+  trade it left open from the indexer (the offer's coin spent by the round's transaction or not).
 - arkd has no limit on off-chain chain depth (1 000 chained fills accepted without a batch).
   Depth costs at exit time instead: unrolling a VTXO at depth d publishes d ark txs plus d
   checkpoints, each needing a fee bump.

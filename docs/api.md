@@ -22,7 +22,8 @@ breaking changes are fine until it ships. Makers (`crates/maker`) rest their off
 
 ## 1. Conventions
 
-- Base URL `https://<host>/v1`. JSON bodies, UTF-8. Round updates over one WebSocket (`/v1/ws`).
+- Base URL `https://<host>/v1`. JSON bodies, UTF-8. Round updates and the public trade log over
+  one WebSocket (`/v1/ws`).
 - **Amounts** are decimal strings of non-negative integers (sats or asset base units), never JSON
   numbers. **Rates** are `{ "num": "…", "den": "…" }`, both positive: _buy ≥ sell × num / den_.
 - **Assets:** `"btc"`, or an Arkade asset id as hex (txid ‖ group index u16 LE, 68 hex chars).
@@ -251,13 +252,116 @@ Intents RFQ swaps survive a restart.
 
 `GET /v1/ws` upgrades to a WebSocket. Client → server:
 
-- `{ "type": "subscribe", "topics": ["book:<base>/<quote>", "order:<orderId>"] }`
+- `{ "type": "subscribe", "topics": ["book:<base>/<quote>", "order:<orderId>", "trades", "withdrawals", "offer:<offerId>"], "since": 41 }`
+  (`since` optional, §6.1)
 - `signature` and `refuse` (§5).
 
-Server → client: `book` (a full snapshot on subscribe, then changed offers), and the round
-messages of §5 for the subscribed orders. Subscribing to an order replays its pending `sign`, if
-any, so a round that starts before the client subscribes is not missed. A dropped connection
-does not cancel an order; reconnect and subscribe again before the signing deadline.
+Server → client: `book` (a full snapshot on subscribe, then changed offers), the round
+messages of §5 for the subscribed orders, and the events of §6.1. Subscribing to an order replays
+its pending `sign`, if any, so a round that starts before the client subscribes is not missed. A
+dropped connection does not cancel an order; reconnect and subscribe again before the signing
+deadline. Unknown topics are ignored.
+
+### 6.1 Trades, renewals and withdrawals
+
+Public, unauthenticated: what Striker did with every offer, so a maker learns when its offer was
+filled, when a fill is final, and can tell a fill from a renewal.
+
+| Topic             | Events                                                    |
+| ----------------- | --------------------------------------------------------- |
+| `trades`          | every `trade`, on every offer                             |
+| `withdrawals`     | every `withdrawal` (none yet: Striker has no withdrawals) |
+| `offer:<offerId>` | one offer's `trade`, `renewal` and `withdrawal` events    |
+
+- **`offerId`** is the offer's script (`OP_1 <32-byte key>`, hex, 68 chars): the covenant's
+  address, which stays the same across fills and renewals. A maker computes it from its terms
+  (§3.1); it is the script of the offer's coin on the indexer.
+- **`cursor`**: every event carries one number, from one sequence across all events and topics,
+  increasing in the order Striker reported them. Events are stored (Postgres) before they are
+  sent, so a cursor is never reused, also across a restart.
+- **`since`**: with it, `subscribe` first replays every stored event after that cursor on the
+  event topics it names (`since: 0` replays all), then streams new ones; none is missed between
+  the replay and the stream, and each arrives once per connection even if several topics match
+  it. A client keeps the last cursor it processed and subscribes with it after a reconnect. One
+  replay sends at most 10 000 events: a client that receives that many subscribes again from the
+  last one. Without `since` a subscription is live only. If the replay cannot be read,
+  `{ "type": "error", "error": { "code": "unavailable", … } }` and nothing is subscribed; retry.
+- **`time`**: unix milliseconds when Striker reported the event.
+
+#### `trade`
+
+One offer's part in one round: one `tradeId` per offer per round attempt. A round that is rebuilt
+(a taker did not sign, a coin was spent elsewhere) fails its trades; the rebuilt round reports new
+ones.
+
+```json
+{
+  "type": "trade",
+  "cursor": 42,
+  "time": 1765251234567,
+  "tradeId": "<16 bytes, hex>",
+  "offerId": "5120…",
+  "side": "buyBtc",
+  "assetId": "<asset id>",
+  "state": "submitted",
+  "sats": "49500",
+  "units": "4950000000",
+  "quote": {
+    "quoteId": "<sha256 of the quote message, hex>",
+    "rate": { "num": "1", "den": "100000" },
+    "expiry": "1800000000"
+  },
+  "remaining": { "sats": "149500", "units": "95050000000" },
+  "txid": "<ark txid>",
+  "oldCoin": { "txid": "…", "vout": 0 },
+  "newCoin": { "txid": "<ark txid>", "vout": 0 }
+}
+```
+
+States: `matched` → `submitted` → `settled`, or `failed` from `matched` or `submitted`. Each event
+repeats everything known about the trade, so it stands alone:
+
+- **`matched`** (the round's transaction is built and sent to its takers): `side` (`buyBtc`: the
+  maker sells the asset for sats; `sellBtc` once orders selling the asset are served), `sats`
+  into the offer and asset `units` out of it (all of the round's takers on this offer together),
+  the `quote` the fill leaf checks (`quoteId` is SHA256 of the 40-byte signed quote message of
+  §3, i.e. of the book's `message`), and what the offer holds afterwards (`remaining`).
+- **`submitted`** (arkd accepted the transaction): adds `txid`, the offer's `oldCoin` it spends
+  and its `newCoin` (`remaining` is on it).
+- **`settled`**: arkd finalized the transaction; the fill is final. Only now. If finalizing keeps
+  failing after arkd accepted the transaction, the trade is `settled` when arkd's indexer shows the
+  offer's coin spent by `txid`; a `submitted` trade is never `failed` without that check.
+- **`failed`**: adds `reason`, a stable code, and `message`, for humans:
+  `taker_did_not_sign`, `bad_signature` (the round is rebuilt without that taker),
+  `coin_spent` (a coin of the round was spent elsewhere; rebuilt without it), `arkd_refused`,
+  `store_unavailable` (Striker could not record the round before submitting it) and `restarted`
+  (Striker restarted before the round settled). On start Striker closes the trades a previous
+  run left open from arkd's indexer: `settled` (after `submitted`, if that was not reported) if
+  the round's transaction spent the offer's coin, else `failed` with `restarted`.
+
+#### `renewal`
+
+Striker renewed an offer's coin in an arkd batch (DESIGN.md §8). Not a trade: the assets stay,
+only `fee` sats went to arkd.
+
+```json
+{
+  "type": "renewal",
+  "cursor": 43,
+  "time": 1765251234567,
+  "offerId": "5120…",
+  "oldCoin": { "txid": "…", "vout": 0 },
+  "newCoin": { "txid": "…", "vout": 0 },
+  "fee": "0",
+  "txid": "<commitment txid of the batch>"
+}
+```
+
+#### `withdrawal`
+
+Reserved: once a maker can withdraw an offer through Striker, it is reported on `withdrawals` and
+the offer's topic as `{ "type": "withdrawal", "cursor", "time", "offerId", "oldCoin", "txid" }`.
+Striker emits none yet.
 
 ## 7. Harness
 
@@ -272,6 +376,10 @@ for this API, each checked on arkd's indexer:
   signing (offline, `sdk/ts/test/check.test.ts`); end to end once the Rust Striker has a test
   flag for it.
 - Liveness: one taker never signs; the round is rebuilt and the other taker settles.
+- Events (§6.1, `harness/tests/90-events.test.ts`): a fill is reported `matched`, `submitted`,
+  `settled` under one `tradeId`; a taker that does not sign gives `matched`, `failed`; a renewal
+  gives a `renewal` event and no trade; a reconnect with `since`, also after a restart, replays
+  exactly what was missed.
 
 ## Open
 

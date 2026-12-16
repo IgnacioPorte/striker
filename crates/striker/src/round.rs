@@ -19,6 +19,7 @@ use crate::rfq::Swap;
 use crate::rfq::SwapState;
 use crate::wire;
 use crate::wire::ServerMessage;
+use crate::wire::TradeState;
 use crate::Result;
 use ark_core::asset::packet::add_asset_packet_to_psbt;
 use ark_core::asset::packet::AssetGroup;
@@ -60,6 +61,32 @@ use tokio::sync::mpsc;
 /// How often an idle engine looks for work.
 const IDLE_POLL: Duration = Duration::from_millis(100);
 
+/// How long a signed round waits for its trades to reach the event log before it gives up.
+const STORE_SYNC_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// How often a round arkd accepted is finalized before the indexer decides, and the back-off.
+const FINALIZE_ATTEMPTS: u32 = 3;
+const FINALIZE_RETRY: Duration = Duration::from_secs(1);
+
+/// How a dropped order's reason starts when its taker signed wrongly (else it did not sign).
+const BAD_SIGNATURE: &str = "bad signature";
+
+/// Why a round's trades failed when the round was rebuilt without `dropped`.
+fn dropped_reason(dropped: &[(String, String)]) -> (&'static str, String) {
+    use crate::events::reason;
+    let code = if dropped.iter().any(|(_, w)| w.starts_with(BAD_SIGNATURE)) {
+        reason::BAD_SIGNATURE
+    } else {
+        reason::TAKER_DID_NOT_SIGN
+    };
+    let message = dropped
+        .iter()
+        .map(|(id, why)| format!("order {id}: {why}"))
+        .collect::<Vec<_>>()
+        .join("; ");
+    (code, format!("round rebuilt without a taker: {message}"))
+}
+
 pub struct Config {
     pub ark_url: String,
     pub fee_sats: u64,
@@ -96,6 +123,8 @@ pub struct Striker {
     pub log: Box<dyn Fn(String) + Send + Sync>,
     /// The database the state survives restarts in ([`crate::persist`]).
     pub persist: crate::persist::Persister,
+    /// The public event log ([`crate::events`]).
+    pub events: crate::events::Events,
 }
 
 #[derive(Default)]
@@ -140,15 +169,44 @@ pub enum Reply {
     },
 }
 
-/// WebSocket fan-out by topic (`order:<id>`, `book:btc/<asset>`).
+/// WebSocket fan-out by topic (`order:<id>`, `book:btc/<asset>`, and the event topics of
+/// [`crate::events`]).
 #[derive(Default)]
 pub struct Hub {
     subs: Mutex<HashMap<String, Vec<mpsc::UnboundedSender<String>>>>,
 }
 
 impl Hub {
+    /// Adds `tx` to `topic`'s subscribers, once.
     pub fn subscribe(&self, topic: &str, tx: mpsc::UnboundedSender<String>) {
-        lock(&self.subs).entry(topic.into()).or_default().push(tx);
+        let mut subs = lock(&self.subs);
+        let list = subs.entry(topic.into()).or_default();
+        if !list.iter().any(|s| s.same_channel(&tx)) {
+            list.push(tx);
+        }
+    }
+
+    /// Sends an event to everyone subscribed to any of `topics`, once each.
+    pub fn publish_event(&self, topics: &[String], e: &wire::Event) {
+        let Ok(text) = serde_json::to_string(e) else {
+            return;
+        };
+        let mut subs = lock(&self.subs);
+        let mut sent: Vec<mpsc::UnboundedSender<String>> = vec![];
+        for topic in topics {
+            if let Some(list) = subs.get_mut(topic) {
+                list.retain(|tx| {
+                    if sent.iter().any(|s| s.same_channel(tx)) {
+                        return true;
+                    }
+                    let ok = tx.send(text.clone()).is_ok();
+                    if ok {
+                        sent.push(tx.clone());
+                    }
+                    ok
+                });
+            }
+        }
     }
 
     pub fn publish(&self, topic: &str, m: &ServerMessage) {
@@ -277,17 +335,25 @@ impl Striker {
                     }
                 };
                 match self.collect(round, &mut replies).await {
-                    // The round's txid is on its deposits in the database before arkd sees it, so
-                    // a restart can tell whether it settled them. Without the database, the round
-                    // waits for the next window.
-                    Collected::Signed(round) if self.flush().await.is_err() => {
+                    // The round's txid is on its deposits in the database, and its trades are in
+                    // the event log, before arkd sees it, so a restart can tell whether it settled
+                    // them. Without the database, the round waits for the next window.
+                    Collected::Signed(mut round)
+                        if self.flush().await.is_err()
+                            || !self.events.synced(STORE_SYNC_TIMEOUT).await =>
+                    {
                         self.log(format!(
                             "{round_id}: not submitting: the store is unavailable"
                         ));
+                        self.trades_failed(
+                            &mut round.trades,
+                            crate::events::reason::STORE_UNAVAILABLE,
+                            "Striker could not record the round before submitting it",
+                        );
                         self.rebuild(&round, &[]);
                         break;
                     }
-                    Collected::Signed(round) => match self.settle(&round).await {
+                    Collected::Signed(mut round) => match self.settle(&mut round).await {
                         Ok(()) => break,
                         Err(e) => {
                             self.log(format!("{round_id}: arkd refused the settlement: {e}"));
@@ -295,14 +361,26 @@ impl Striker {
                             // brought it and rebuild without them. Anything else fails the round.
                             let txid = round.ark_tx.unsigned_tx.compute_txid();
                             if self.drop_spent(Some(txid)).await > 0 {
+                                self.trades_failed(
+                                    &mut round.trades,
+                                    crate::events::reason::COIN_SPENT,
+                                    &format!("a coin of the round was spent elsewhere: {e}"),
+                                );
                                 self.rebuild(&round, &[]);
                                 continue;
                             }
+                            self.trades_failed(
+                                &mut round.trades,
+                                crate::events::reason::ARKD_REFUSED,
+                                &e.0,
+                            );
                             self.fail(&round, &e);
                             break;
                         }
                     },
-                    Collected::Dropped { round, dropped } => {
+                    Collected::Dropped { mut round, dropped } => {
+                        let (reason, message) = dropped_reason(&dropped);
+                        self.trades_failed(&mut round.trades, reason, &message);
                         self.rebuild(&round, &dropped);
                     }
                 }
@@ -424,19 +502,29 @@ impl Striker {
                 return Err(e);
             }
         };
+        let mut round = round;
         st.round_offers = round
             .makers
             .iter()
             .filter_map(|m| st.offers.get(m.offer))
             .map(|o| o.offer.instance.script_pubkey())
             .collect();
+        let txid = round.ark_tx.unsigned_tx.compute_txid();
+        round.trades = round
+            .makers
+            .iter()
+            .filter_map(|m| {
+                let o = st.offers.get(m.offer)?;
+                Some(crate::events::Trade::new(o, txid, m.vout, m.sats, m.units))
+            })
+            .collect();
+        self.trades_matched(&mut round.trades);
         for o in &round.orders {
             if let Some(e) = st.orders.get_mut(&o.order.id) {
                 e.in_round = true;
             }
             st.queue.retain(|q| q != &o.order.id);
         }
-        let txid = round.ark_tx.unsigned_tx.compute_txid();
         for d in &round.deposits {
             if let Some(s) = st.swaps.get_mut(&d.rfq_id) {
                 s.round_txid = Some(txid);
@@ -691,14 +779,17 @@ impl Striker {
 
     /// Submits the fully signed round to arkd and, once it settled, updates the book. On a
     /// refusal nothing changes: the caller decides whether to rebuild or [`Self::fail`].
-    async fn settle(&self, round: &Round) -> Result<()> {
+    async fn settle(&self, round: &mut Round) -> Result<()> {
         let prev_tx = round.ark_tx.unsigned_tx.clone();
-        let txid = ark::submit_and_finalize(
+        let submitted = ark::submit(
             &self.client,
             round.ark_tx.clone(),
             round.checkpoints.clone(),
         )
         .await?;
+        self.trades_reached(&mut round.trades, TradeState::Submitted);
+        let txid = self.finalize(round, submitted).await?;
+        self.trades_reached(&mut round.trades, TradeState::Settled);
         let mut st = lock(&self.state);
         st.round_offers.clear();
         self.log(format!(
@@ -741,6 +832,54 @@ impl Striker {
         Ok(())
     }
 
+    /// Finalizes a round arkd accepted. arkd has spent the round's coins once it accepted it, so a
+    /// failed finalize is retried and, if it keeps failing, the round counts as settled when the
+    /// indexer shows every offer coin spent by its transaction; only otherwise is it refused.
+    async fn finalize(&self, round: &Round, submitted: ark::Submitted) -> Result<Txid> {
+        let txid = round.ark_tx.unsigned_tx.compute_txid();
+        let mut last = None;
+        for attempt in 0..FINALIZE_ATTEMPTS {
+            if attempt > 0 {
+                tokio::time::sleep(FINALIZE_RETRY * attempt).await;
+            }
+            match ark::finalize(&self.client, submitted.clone()).await {
+                Ok(t) => return Ok(t),
+                Err(e) => {
+                    self.log(format!("{}: arkd finalizeTx failed: {e}", round.id));
+                    last = Some(e);
+                }
+            }
+        }
+        let e = last.unwrap_or_else(|| crate::Error::msg("arkd finalizeTx failed"));
+        let coins: Vec<OutPoint> = round.trades.iter().map(|t| t.old_coin()).collect();
+        if coins.is_empty() {
+            return Err(e);
+        }
+        let found = match self.indexer.vtxos(Query::Outpoints(&coins)).await {
+            Ok(found) => found,
+            Err(ie) => {
+                self.log(format!(
+                    "{}: indexer after a failed finalize: {ie}",
+                    round.id
+                ));
+                return Err(e);
+            }
+        };
+        let spent_by_round = coins.iter().all(|c| {
+            found
+                .iter()
+                .any(|v| v.outpoint == *c && v.is_spent && v.ark_txid == Some(txid))
+        });
+        if spent_by_round {
+            self.log(format!(
+                "{}: finalize failed, but the indexer shows {txid} spent the offers' coins",
+                round.id
+            ));
+            return Ok(txid);
+        }
+        Err(e)
+    }
+
     /// Ends a round arkd refused for a reason other than a spent coin: its orders end and its
     /// deposits fail (the clients reclaim them).
     fn fail(&self, round: &Round, e: &crate::Error) {
@@ -780,6 +919,8 @@ pub struct Round {
     pub orders: Vec<RoundOrder>,
     pub deposits: Vec<RoundDeposit>,
     pub makers: Vec<MakerLeg>,
+    /// One trade per maker leg, reported on the event topics ([`crate::events`]).
+    pub trades: Vec<crate::events::Trade>,
 }
 
 /// A funded Intents deposit to settle in a round, as priced at quote time.
@@ -1131,5 +1272,6 @@ pub fn build_round(
         orders,
         deposits: round_deposits,
         makers,
+        trades: vec![],
     })
 }

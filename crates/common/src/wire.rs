@@ -208,12 +208,141 @@ pub enum ServerMessage {
     },
 }
 
+/// An event on the public topics `trades`, `withdrawals` and `offer:<offerId>` (docs/api.md §6.1),
+/// stored and replayed by its `cursor`: one sequence across all events of a Striker.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Event {
+    Trade(Box<TradeEvent>),
+    Renewal(RenewalEvent),
+}
+
+impl Event {
+    pub fn cursor(&self) -> u64 {
+        match self {
+            Event::Trade(t) => t.cursor,
+            Event::Renewal(r) => r.cursor,
+        }
+    }
+
+    pub fn set_cursor(&mut self, cursor: u64) {
+        match self {
+            Event::Trade(t) => t.cursor = cursor,
+            Event::Renewal(r) => r.cursor = cursor,
+        }
+    }
+
+    /// The offer it is about: its script, hex.
+    pub fn offer_id(&self) -> &str {
+        match self {
+            Event::Trade(t) => &t.offer_id,
+            Event::Renewal(r) => &r.offer_id,
+        }
+    }
+}
+
+/// Where a trade is: `matched` → `submitted` → `settled`, or `failed` from `matched` or
+/// `submitted`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TradeState {
+    Matched,
+    Submitted,
+    Settled,
+    Failed,
+}
+
+impl TradeState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TradeState::Matched => "matched",
+            TradeState::Submitted => "submitted",
+            TradeState::Settled => "settled",
+            TradeState::Failed => "failed",
+        }
+    }
+}
+
+/// One offer's part in one round: what it sold, at which quote, and where that stands. Every
+/// state repeats what earlier ones said, so each event stands alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TradeEvent {
+    pub cursor: u64,
+    /// Unix milliseconds.
+    pub time: u64,
+    pub trade_id: String,
+    pub offer_id: String,
+    /// The quote side filled: `buyBtc` (the maker sells the asset for sats) or `sellBtc`.
+    pub side: String,
+    pub asset_id: String,
+    pub state: TradeState,
+    /// Sats into the offer and asset units out of it.
+    pub sats: String,
+    pub units: String,
+    pub quote: TradeQuote,
+    /// What the offer holds once the trade settles.
+    pub remaining: Holdings,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub txid: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_coin: Option<CoinRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_coin: Option<CoinRef>,
+    /// Why it failed: a stable code (docs/api.md §6.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// Details of the failure, for humans.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// The maker's signed quote a trade filled.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TradeQuote {
+    /// SHA256 of the 40-byte signed quote message, hex.
+    pub quote_id: String,
+    pub rate: Rate,
+    pub expiry: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Holdings {
+    pub sats: String,
+    pub units: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CoinRef {
+    pub txid: String,
+    pub vout: u32,
+}
+
+/// Striker renewed an offer's coin in an arkd batch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenewalEvent {
+    pub cursor: u64,
+    pub time: u64,
+    pub offer_id: String,
+    pub old_coin: CoinRef,
+    pub new_coin: CoinRef,
+    /// Sats the renewal paid arkd out of the coin.
+    pub fee: String,
+    /// The batch's commitment transaction.
+    pub txid: String,
+}
+
 /// Client → server.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ClientMessage {
     Subscribe {
         topics: Vec<String>,
+        /// Replays the stored events on the event topics after this cursor first.
+        #[serde(default)]
+        since: Option<u64>,
     },
     #[serde(rename_all = "camelCase")]
     Signature {
@@ -244,6 +373,70 @@ pub fn parse_amount(s: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn events_have_the_documented_shape() {
+        let coin = CoinRef {
+            txid: "aa".into(),
+            vout: 1,
+        };
+        let trade = Event::Trade(Box::new(TradeEvent {
+            cursor: 7,
+            time: 1,
+            trade_id: "t".into(),
+            offer_id: "5120".into(),
+            side: "buyBtc".into(),
+            asset_id: "x".into(),
+            state: TradeState::Matched,
+            sats: "2".into(),
+            units: "3".into(),
+            quote: TradeQuote {
+                quote_id: "q".into(),
+                rate: Rate {
+                    num: "1".into(),
+                    den: "2".into(),
+                },
+                expiry: "9".into(),
+            },
+            remaining: Holdings {
+                sats: "4".into(),
+                units: "5".into(),
+            },
+            txid: None,
+            old_coin: None,
+            new_coin: None,
+            reason: None,
+            message: None,
+        }));
+        let json = serde_json::to_value(&trade).expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "type": "trade", "cursor": 7, "time": 1, "tradeId": "t", "offerId": "5120",
+                "side": "buyBtc", "assetId": "x", "state": "matched", "sats": "2", "units": "3",
+                "quote": { "quoteId": "q", "rate": { "num": "1", "den": "2" }, "expiry": "9" },
+                "remaining": { "sats": "4", "units": "5" }
+            })
+        );
+        assert_eq!(serde_json::from_value::<Event>(json).expect("back"), trade);
+
+        let renewal = Event::Renewal(RenewalEvent {
+            cursor: 8,
+            time: 2,
+            offer_id: "5120".into(),
+            old_coin: coin.clone(),
+            new_coin: coin,
+            fee: "0".into(),
+            txid: "bb".into(),
+        });
+        let json = serde_json::to_value(&renewal).expect("json");
+        assert_eq!(json["type"], "renewal");
+        assert_eq!(json["oldCoin"]["vout"], 1);
+        assert_eq!(
+            serde_json::from_value::<Event>(json).expect("back"),
+            renewal
+        );
+    }
 
     #[test]
     fn amounts_are_canonical_decimals() {

@@ -304,10 +304,12 @@ async fn run() -> Result<()> {
             emit("log", json!({ "line": line }));
         }),
         persist: Persister::new(store),
+        events: Default::default(),
     });
     // The state from an earlier run with this database, reconciled with the indexer, before
     // anything is served.
     striker.restore().await?;
+    tokio::spawn(striker.clone().write_events());
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
