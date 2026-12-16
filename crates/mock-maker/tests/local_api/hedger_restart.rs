@@ -6,6 +6,8 @@ use serde_json::Value;
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::ConnectOptions;
 use std::path::Path;
+use striker_hedger::value_gas;
+use striker_hedger::BidInput;
 use striker_hedger::FakeBaseVenue;
 use striker_hedger::Hedger;
 use striker_hedger::Result;
@@ -16,6 +18,7 @@ use tokio::sync::oneshot;
 struct Base {
     sales: Vec<(SellCbBtc, String)>,
     lookups: Vec<String>,
+    output_usdc_raw: u64,
     accepted: Option<oneshot::Sender<(SellCbBtc, String)>>,
 }
 
@@ -23,6 +26,9 @@ impl FakeBaseVenue for Base {
     async fn sell_cb_btc(&mut self, sale: &SellCbBtc) -> Result<String> {
         let receipt = format!("fake-base-sale-{}", self.sales.len() + 1);
         self.sales.push((sale.clone(), receipt.clone()));
+        if self.output_usdc_raw < sale.min_output_usdc_raw {
+            return Err("fake Base proceeds below the sale's minimum output".into());
+        }
         if let Some(accepted) = self.accepted.take() {
             accepted
                 .send((sale.clone(), receipt.clone()))
@@ -60,14 +66,15 @@ async fn journal(
         .await
         .expect("count hedges");
     assert_eq!(count, 1);
-    let (fill, attempt_id, units, receipt, checkpoint): (
+    let (fill, attempt_id, units, min_output, receipt, checkpoint): (
+        String,
         String,
         String,
         String,
         Option<String>,
         Option<String>,
     ) = sqlx::query_as(
-        "SELECT fill, attempt_id, sell_cbbtc_units, receipt, checkpoint FROM hedge
+        "SELECT fill, attempt_id, sell_cbbtc_units, min_output_usdc_raw, receipt, checkpoint FROM hedge
             WHERE maker = ? AND trade_id = ?",
     )
     .bind(maker)
@@ -84,6 +91,7 @@ async fn journal(
         SellCbBtc {
             attempt_id,
             units: units.parse().expect("cbBTC units"),
+            min_output_usdc_raw: min_output.parse().expect("minimum USDC output"),
         },
         receipt,
         checkpoint,
@@ -101,24 +109,44 @@ async fn accepted_base_sale_is_reconciled_after_hedger_restart() {
         let addr = mock.addr.parse().expect("mock socket address");
         let dir = tempfile::tempdir().expect("fresh journal directory");
         let path = dir.path().join("hedges.sqlite");
-        let client = Hedger::open(addr, offer, &path)
+        // Net quote of 28 raw USDC: floor(28 * 0.96) = 26 minimum output, less 2 gas
+        // and ceil(28 * 0.04) = 2 margin. Pay (26 - 2 - 2) * 100 = 2,200 asset units.
+        let gas = value_gas(500_000_000, 3_000_000_000, 3_100_000_000).expect("value fake gas");
+        let bid = BidInput {
+            quantity_sats: 21,
+            proceeds_usdc_raw: 28,
+            gas_usdc_raw: gas,
+            slippage_bps: 400,
+            margin_bps: 400,
+        }
+        .price()
+        .expect("price the synthetic bid");
+        let client = Hedger::open(addr, offer, &path, Some(bid))
             .await
             .expect("quote and subscribe");
         let quote = client.quote().clone();
+        assert_eq!(quote["rate"], json!({"num":"21", "den":"2200"}));
+        assert_eq!(quote["minFill"], "2200");
+        assert_eq!(quote["floor"], "997800");
         let event = mock
             .ok(
                 Method::POST,
                 "/mock/fill",
-                Some(super::fill("arkade-fill-a", &quote, "21")),
+                Some(json!({
+                    "tradeId":"arkade-fill-a", "offerId":offer, "quoteId":quote["quoteId"],
+                    "sats":"21", "units":"2200",
+                })),
             )
             .await;
         assert_eq!(event["state"], "verified");
+        assert_eq!(event["offerId"], offer);
         assert_eq!(event["quote"], quote);
 
         let (tx, rx) = oneshot::channel();
         let mut base = Base {
             sales: vec![],
             lookups: vec![],
+            output_usdc_raw: 26,
             accepted: Some(tx),
         };
         let mut work = Box::pin(client.hedge_next(&mut base));
@@ -129,8 +157,9 @@ async fn accepted_base_sale_is_reconciled_after_hedger_restart() {
         let (pending, receipt, checkpoint) = journal(&path, &mock.addr, &event).await;
         assert_eq!(
             pending.units, 21,
-            "sell the BTC received, not the 2,000 Arkade asset units"
+            "sell the BTC received, not the 2,200 Arkade asset units"
         );
+        assert_eq!(pending.min_output_usdc_raw, 26);
         assert_eq!((receipt, checkpoint), (None, None));
         assert_eq!(accepted.0, pending);
         assert_eq!(accepted.1, "fake-base-sale-1");
@@ -141,9 +170,10 @@ async fn accepted_base_sale_is_reconciled_after_hedger_restart() {
         // deliver the original trade, even though the quote has now expired.
         mock.ok(Method::POST, "/mock/advance", Some(json!({"seconds":"4"})))
             .await;
-        let restarted = Hedger::open(addr, offer, &path)
+        let restarted = Hedger::open(addr, offer, &path, None)
             .await
-            .expect("reopen and subscribe");
+            .expect("restore quote and subscribe without a fresh bid");
+        assert_eq!(restarted.quote(), &quote);
         let recovered = restarted
             .hedge_next(&mut base)
             .await
