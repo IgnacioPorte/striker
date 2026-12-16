@@ -1,7 +1,11 @@
-//! One fixed quote and one synthetic Base sale, driven serially by the loopback rehearsal.
+//! One priced bid and one synthetic Base sale, driven serially by the loopback rehearsal.
 
 mod maker;
+mod pricing;
 
+pub use pricing::value_gas;
+pub use pricing::Bid;
+pub use pricing::BidInput;
 use serde_json::Value;
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::sqlite::SqliteSynchronous;
@@ -19,6 +23,8 @@ pub struct SellCbBtc {
     pub attempt_id: String,
     /// cbBTC has eight decimals: sell one base unit per sat actually received on Arkade.
     pub units: u64,
+    /// Minimum proceeds in six-decimal USDC base units, after the slippage buffer.
+    pub min_output_usdc_raw: u64,
 }
 
 /// The only executor used by this rehearsal is the test's independently observable fake.
@@ -31,13 +37,21 @@ pub struct Hedger {
     db: SqliteConnection,
     maker: String,
     quote: Value,
+    // Present only for a new lot. A replay must use the obligation already in the journal.
+    bid: Option<Bid>,
     stream: maker::Stream,
 }
 
 impl Hedger {
     /// The fixture must outlive both clients. Its loopback address scopes this rehearsal's IDs;
     /// it is not an authenticated maker identity or evidence of continuity after a maker reset.
-    pub async fn open(addr: SocketAddr, offer: &str, journal: &Path) -> Result<Self> {
+    /// Provide a priced lot for a new quote, or `None` to restore a journaled quote only.
+    pub async fn open(
+        addr: SocketAddr,
+        offer: &str,
+        journal: &Path,
+        bid: Option<Bid>,
+    ) -> Result<Self> {
         if !addr.ip().is_loopback() {
             return Err("rehearsal requires a loopback maker".into());
         }
@@ -51,13 +65,14 @@ impl Hedger {
             "CREATE TABLE IF NOT EXISTS hedge (
             maker TEXT NOT NULL, trade_id TEXT NOT NULL, offer_id TEXT NOT NULL, fill TEXT NOT NULL,
             attempt_id TEXT NOT NULL UNIQUE, sell_cbbtc_units TEXT NOT NULL,
-            receipt TEXT, checkpoint TEXT, PRIMARY KEY (maker, trade_id),
+            min_output_usdc_raw TEXT NOT NULL, receipt TEXT, checkpoint TEXT,
+            PRIMARY KEY (maker, trade_id),
             CHECK ((receipt IS NULL) = (checkpoint IS NULL)))",
         )
         .execute(&mut db)
         .await?;
         let maker = addr.to_string();
-        // Restore the fixed quote without issuing a quote command during reconciliation.
+        // Restore the original quote without issuing a quote command during reconciliation.
         // Prefer the last completed row's checkpoint. With only an unfinished first fill,
         // that fill has the original quote and its NULL checkpoint means replay from the start.
         let saved: Option<(String, Option<String>)> = sqlx::query_as(
@@ -68,21 +83,26 @@ impl Hedger {
         .bind(offer)
         .fetch_optional(&mut db)
         .await?;
-        let (quote, since) = match saved {
+        let (quote, since, bid) = match saved {
             Some((fill, cursor)) => {
                 let fill: Value = serde_json::from_str(&fill)?;
                 (
                     fill.get("quote").ok_or("missing journaled quote")?.clone(),
                     cursor,
+                    None,
                 )
             }
-            None => (maker::fixed_quote(addr, offer).await?, None),
+            None => {
+                let bid = bid.ok_or("no journaled quote and no bid for a new lot")?;
+                (maker::post_bid(addr, offer, &bid).await?, None, Some(bid))
+            }
         };
         let stream = maker::subscribe(addr, offer, since).await?;
         Ok(Self {
             db,
             maker,
             quote,
+            bid,
             stream,
         })
     }
@@ -114,30 +134,46 @@ impl Hedger {
             .filter(|n| *n > 0)
             .ok_or("invalid received sats")?;
 
-        // Commit the verified event (including its original quote), obligation and unique attempt
-        // before any external effect. Only the caller that inserted the row may submit it.
-        let inserted = sqlx::query(
-            "INSERT INTO hedge (maker, trade_id, offer_id, fill, attempt_id, sell_cbbtc_units)
-             VALUES (?, ?, ?, ?, lower(hex(randomblob(16))), ?)
-             ON CONFLICT(maker, trade_id) DO NOTHING",
-        )
-        .bind(&self.maker)
-        .bind(trade)
-        .bind(field("offerId")?)
-        .bind(fill.to_string())
-        .bind(sats)
-        .execute(&mut self.db)
-        .await?
-        .rows_affected();
-        let (original, id, amount, receipt): (String, String, String, Option<String>) =
-            sqlx::query_as(
-                "SELECT fill, attempt_id, sell_cbbtc_units, receipt FROM hedge
-                 WHERE maker = ? AND trade_id = ?",
+        // The quote prices one exact-input lot, not a curve that can be scaled to other sizes.
+        // Journal the verified fill, both sale bounds and a unique attempt before submitting.
+        let inserted = if let Some(bid) = self.bid {
+            if units != bid.quantity_sats
+                || parse_amount(field("units")?) != Some(bid.max_payout_demo_raw)
+            {
+                return Err("verified fill does not match the priced lot".into());
+            }
+            sqlx::query(
+                "INSERT INTO hedge (
+                    maker, trade_id, offer_id, fill, attempt_id, sell_cbbtc_units, min_output_usdc_raw
+                 ) VALUES (?, ?, ?, ?, lower(hex(randomblob(16))), ?, ?)
+                 ON CONFLICT(maker, trade_id) DO NOTHING",
             )
             .bind(&self.maker)
             .bind(trade)
-            .fetch_one(&mut self.db)
-            .await?;
+            .bind(field("offerId")?)
+            .bind(fill.to_string())
+            .bind(sats)
+            .bind(bid.min_output_usdc_raw.to_string())
+            .execute(&mut self.db)
+            .await?
+            .rows_affected()
+        } else {
+            0
+        };
+        let (original, id, amount, min_output, receipt): (
+            String,
+            String,
+            String,
+            String,
+            Option<String>,
+        ) = sqlx::query_as(
+            "SELECT fill, attempt_id, sell_cbbtc_units, min_output_usdc_raw, receipt FROM hedge
+                 WHERE maker = ? AND trade_id = ?",
+        )
+        .bind(&self.maker)
+        .bind(trade)
+        .fetch_one(&mut self.db)
+        .await?;
         if serde_json::from_str::<Value>(&original)? != fill || amount != sats {
             return Err("replay conflicts with the journaled fill or sale".into());
         }
@@ -147,6 +183,9 @@ impl Hedger {
         let sale = SellCbBtc {
             attempt_id: id,
             units,
+            min_output_usdc_raw: parse_amount(&min_output)
+                .filter(|&n| n > 0)
+                .ok_or("invalid journaled minimum USDC output")?,
         };
         let receipt = if inserted == 1 {
             venue.sell_cb_btc(&sale).await?

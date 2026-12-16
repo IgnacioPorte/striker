@@ -1,5 +1,6 @@
-//! Only the fixed quote command and verified-trade subscription of docs/maker-api.md.
+//! Only the bid quote command and verified-trade subscription of docs/maker-api.md.
 
+use crate::Bid;
 use crate::Result;
 use futures::SinkExt;
 use futures::StreamExt;
@@ -19,11 +20,14 @@ use tokio_tungstenite::WebSocketStream;
 
 pub(crate) type Stream = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
-pub(crate) async fn fixed_quote(addr: SocketAddr, offer: &str) -> Result<Value> {
+pub(crate) async fn post_bid(addr: SocketAddr, offer: &str, bid: &Bid) -> Result<Value> {
     let (mut http, conn) = http1::handshake(TokioIo::new(TcpStream::connect(addr).await?)).await?;
     tokio::spawn(conn);
-    let terms = json!({"commandId":"hedger-rehearsal-a", "rate":{"num":"1", "den":"100"},
-        "size":"10000", "minFill":"2000", "ttlSecs":"3"});
+    // The maker receives sats and pays asset units. Size == minFill offers only the priced lot.
+    let payout = bid.max_payout_demo_raw.to_string();
+    let terms = json!({"commandId":"hedger-rehearsal-a",
+        "rate":{"num":bid.quantity_sats.to_string(), "den":payout},
+        "size":payout, "minFill":payout, "ttlSecs":"3"});
     let req = Request::post(format!("/v1/quotes/{offer}"))
         .header("host", addr.to_string())
         .header("content-type", "application/json")
@@ -40,9 +44,7 @@ pub(crate) async fn fixed_quote(addr: SocketAddr, offer: &str) -> Result<Value> 
         || q["minFill"] != terms["minFill"]
         || q["quoteId"].as_str().is_none_or(str::is_empty)
     {
-        return Err(
-            format!("fixed buyBtc quote not accepted as requested ({status}): {body}").into(),
-        );
+        return Err(format!("buyBtc quote not accepted as requested ({status}): {body}").into());
     }
     Ok(q.clone())
 }
