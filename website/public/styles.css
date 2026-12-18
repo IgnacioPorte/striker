@@ -499,6 +499,15 @@ h3 {
 .cta p {
   max-width: 560px;
 }
+.contact-line {
+  font-size: 16px;
+  color: var(--text-muted);
+}
+.contact-line a {
+  color: var(--text);
+  border-bottom: 1px solid var(--accent);
+  overflow-wrap: anywhere;
+}
 
 /* Footer */
 .site-footer {

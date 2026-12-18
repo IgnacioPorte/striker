@@ -30,3 +30,4 @@
 - [Website](https://striker.example/): overview for venues and integrators
 - [Documentation](https://docs.striker.example): integration guides and API reference
 - [satora](https://satora.io): the company behind STRIKER
+- [Contact](mailto:hello-striker@satora.io): hello-striker@satora.io, for venues, wallets and brokers that want to integrate
