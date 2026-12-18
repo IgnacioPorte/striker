@@ -1,0 +1,5 @@
+# Crawlers and AI agents are welcome.
+User-agent: *
+Allow: /
+
+Sitemap: https://striker.example/sitemap.xml

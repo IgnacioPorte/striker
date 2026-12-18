@@ -1,0 +1,32 @@
+# STRIKER
+
+> STRIKER is the headless exchange for Bitcoin, built by satora (Lendasat Inc.): one matching engine for any market, with every trade settled non-custodially on Arkade, a Bitcoin layer. It has no app and no frontend; wallets, brokers and trading venues integrate it, own their users and keep the fees.
+
+## What it is
+
+- A matching engine, not a blockchain and not a settlement layer. Orders match at exchange speed; every trade then settles on Arkade, final and provable by anyone.
+- Non-custodial: users keep their keys. No custodian sits between the parties to a trade.
+- Headless: integrators bring their own brand, interface and distribution. Matching, order flow and settlement are built in, so a venue can launch without building an exchange.
+
+## Markets
+
+- Intent-based swaps (live): a user states what they want and solvers compete to fill it.
+- Covenant swaps (live): a maker posts an offer and can go offline; Bitcoin covenants enforce the swap.
+- Perpetual futures (coming): leverage without handing over keys.
+- Prediction markets (coming): trade on outcomes, settled on Bitcoin.
+
+## Compared with other exchanges
+
+| | Centralized exchange | DEX | STRIKER |
+| --- | --- | --- | --- |
+| Exchange-grade speed | yes | no | yes |
+| Fair ordering | yes | no | yes |
+| Provable settlement | no | yes | yes |
+| Your keys, your coins | no | yes | yes |
+| Settles natively on Bitcoin | no | no | yes |
+
+## Links
+
+- [Website](https://striker.example/): overview for venues and integrators
+- [Documentation](https://docs.striker.example): integration guides and API reference
+- [satora](https://satora.io): the company behind STRIKER
