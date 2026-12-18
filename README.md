@@ -1,6 +1,8 @@
 # Striker
 
-A non-custodial trading venue on Arkade. Makers rest liquidity in offer covenants with signed
+The headless exchange for Bitcoin: one matching engine for any market, with every trade settled
+non-custodially on Arkade. Striker has no app and no frontend; wallets, brokers and trading venues
+integrate it, own their users and keep the fees. Makers rest liquidity in offer covenants with signed
 quotes; Striker matches takers against the book and settles many takers against many makers in one
 atomic Arkade transaction. Striker never holds funds and cannot change trade terms. It also acts as
 a solver for Arkade Intents (`asset-swap-directed-nonce-v2` over Nostr RFQ).
