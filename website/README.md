@@ -30,7 +30,7 @@ Every push to `main` that touches `website/` deploys it through
 `.github/workflows/website.yml`; it can also be run by hand from the Actions tab. The workflow
 needs two repository secrets:
 
-- `CLOUDFLARE_API_TOKEN`: create one in the Cloudflare dashboard (My Profile → API Tokens →
+- `STRIKER_CLOUDFLARE_API_TOKEN`: create one in the Cloudflare dashboard (My Profile → API Tokens →
   Create Token → "Edit Cloudflare Workers" template, limited to the account that hosts the site).
 - `CLOUDFLARE_ACCOUNT_ID`: shown by `npx wrangler@4 whoami` or on the account's dashboard home.
 
