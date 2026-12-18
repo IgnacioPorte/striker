@@ -47,7 +47,6 @@ grep -rl 'striker\.example' website/public | xargs sed -i 's/docs\.striker\.exam
 
 Also open:
 
-- "Talk to us" links to `#contact`, which has no contact channel yet (add an email or form link).
 - There is no social preview image (`og:image`); add a 1200×630 PNG and the `og:image` and
   `twitter:card=summary_large_image` tags when there is one.
 
