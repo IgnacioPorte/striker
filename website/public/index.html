@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STRIKER: the headless exchange for Bitcoin</title>
+<meta name="description" content="STRIKER is the headless exchange for Bitcoin: one matching engine for any market, with every trade settled non-custodially on Arkade. Wallets, brokers and venues plug in and keep the fees.">
+<link rel="canonical" href="https://striker.example/">
+<meta name="theme-color" content="#0a0a0b">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="STRIKER">
+<meta property="og:url" content="https://striker.example/">
+<meta property="og:title" content="STRIKER: trade anything, settle on Bitcoin">
+<meta property="og:description" content="The headless exchange for Bitcoin. One matching engine for any market, with every trade settled non-custodially on Arkade.">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt">
+<link rel="preload" href="/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/styles.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://satora.io/#org",
+      "name": "satora",
+      "legalName": "Lendasat Inc.",
+      "url": "https://satora.io"
+    },
+    {
+      "@type": "WebSite",
+      "name": "STRIKER",
+      "url": "https://striker.example/",
+      "publisher": { "@id": "https://satora.io/#org" }
+    },
+    {
+      "@type": "SoftwareApplication",
+      "name": "STRIKER",
+      "applicationCategory": "FinanceApplication",
+      "description": "A headless matching engine for Bitcoin markets. Orders match at exchange speed and every trade settles non-custodially on Arkade.",
+      "url": "https://striker.example/",
+      "publisher": { "@id": "https://satora.io/#org" }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<svg class="defs" aria-hidden="true">
+  <symbol id="i-yes" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-no" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+</svg>
+
+<header class="site-header">
+  <nav aria-label="Main">
+    <a class="brand" href="/" aria-label="STRIKER by satora, home">
+      <span class="wordmark">STRIKER</span><span class="by">by <b>satora</b></span>
+    </a>
+    <ul class="nav-links">
+      <li><a href="#engine">Engine</a></li>
+      <li><a href="#markets">Markets</a></li>
+      <li><a href="#venues">For venues</a></li>
+      <li><a href="https://docs.striker.example">Docs</a></li>
+      <li><a class="btn" href="#contact">Talk to us</a></li>
+    </ul>
+  </nav>
+</header>
+
+<main id="main">
+
+<section class="hero" id="top">
+  <img class="hero-bg" src="/hero.svg" alt="" aria-hidden="true" width="1440" height="900">
+  <div class="hero-inner">
+    <p class="hero-mark">STRIKER</p>
+    <h1><span>Trade anything.</span> <span class="accent">Settle on Bitcoin.</span></h1>
+    <p class="lead">The headless exchange for Bitcoin. One matching engine for any market, with every trade settled non-custodially on Arkade.</p>
+    <div class="actions">
+      <a class="btn btn-primary" href="https://docs.striker.example">Start building →</a>
+      <a class="btn" href="#contact">Talk to us</a>
+    </div>
+  </div>
+</section>
+
+<section class="motto band-raised" aria-label="The engine">
+  <div class="wrap">
+    <p class="eyebrow">The engine</p>
+    <blockquote>
+      <span>One engine to match them all,</span>
+      <span>one engine to find them,</span>
+      <span>one engine to bring them all</span>
+      <span class="accent">and on Bitcoin bind them.</span>
+    </blockquote>
+  </div>
+</section>
+
+<section class="wrap venues" id="venues">
+  <div class="split">
+    <h2>Headless by design. Your venue, our engine.</h2>
+    <p class="body-lg">STRIKER has no app and no frontend. Wallets, brokers and trading venues plug in, own their users and keep the fees. We run the engine.</p>
+  </div>
+  <ol class="pillars">
+    <li>
+      <span class="num" aria-hidden="true">01</span>
+      <h3>Own your users</h3>
+      <p class="body">Your brand, your interface, your distribution. STRIKER stays behind the scenes.</p>
+    </li>
+    <li>
+      <span class="num" aria-hidden="true">02</span>
+      <h3>Keep the fees</h3>
+      <p class="body">Every trade on your venue earns for your venue.</p>
+    </li>
+    <li>
+      <span class="num" aria-hidden="true">03</span>
+      <h3>Skip the exchange build</h3>
+      <p class="body">Matching, order flow and settlement come built in. Launch a venue, not an exchange.</p>
+    </li>
+  </ol>
+</section>
+
+<section class="band engine" id="engine">
+  <div class="wrap">
+    <div class="engine-copy">
+      <p class="eyebrow">Not a blockchain</p>
+      <h2>Exchange speed. Bitcoin guarantees.</h2>
+      <p class="body-lg">STRIKER is a matching engine, not a chain and not a settlement layer. Orders match at exchange speed, then every trade settles on Arkade: final, and provable by anyone. No custodian in between, ever.</p>
+    </div>
+    <div class="engine-table">
+      <table>
+        <caption class="sr-only">How STRIKER compares with centralized and decentralized exchanges</caption>
+        <thead>
+          <tr>
+            <td></td>
+            <th scope="col">Centralized exchange</th>
+            <th scope="col">DEX</th>
+            <th scope="col" class="us">STRIKER</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Exchange-grade speed</th>
+            <td><svg class="yes" role="img" aria-label="Yes"><use href="#i-yes"/></svg></td>
+            <td><svg class="no" role="img" aria-label="No"><use href="#i-no"/></svg></td>
+            <td class="us"><svg class="yes" role="img" aria-label="Yes"><use href="#i-yes"/></svg></td>
+          </tr>
+          <tr>
+            <th scope="row">Fair ordering</th>
+            <td><svg class="yes" role="img" aria-label="Yes"><use href="#i-yes"/></svg></td>
+            <td><svg class="no" role="img" aria-label="No"><use href="#i-no"/></svg></td>
+            <td class="us"><svg class="yes" role="img" aria-label="Yes"><use href="#i-yes"/></svg></td>
+          </tr>
+          <tr>
+            <th scope="row">Provable settlement</th>
+            <td><svg class="no" role="img" aria-label="No"><use href="#i-no"/></svg></td>
+            <td><svg class="yes" role="img" aria-label="Yes"><use href="#i-yes"/></svg></td>
+            <td class="us"><svg class="yes" role="img" aria-label="Yes"><use href="#i-yes"/></svg></td>
+          </tr>
+          <tr>
+            <th scope="row">Your keys, your coins</th>
+            <td><svg class="no" role="img" aria-label="No"><use href="#i-no"/></svg></td>
+            <td><svg class="yes" role="img" aria-label="Yes"><use href="#i-yes"/></svg></td>
+            <td class="us"><svg class="yes" role="img" aria-label="Yes"><use href="#i-yes"/></svg></td>
+          </tr>
+          <tr>
+            <th scope="row">Settles natively on Bitcoin</th>
+            <td><svg class="no" role="img" aria-label="No"><use href="#i-no"/></svg></td>
+            <td><svg class="no" role="img" aria-label="No"><use href="#i-no"/></svg></td>
+            <td class="us"><svg class="yes" role="img" aria-label="Yes"><use href="#i-yes"/></svg></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="band markets" id="markets">
+  <div class="wrap">
+    <h2>Spot today. Everything next.</h2>
+    <ul class="cards">
+      <li>
+        <span class="tag tag-live">Live</span>
+        <h3>Intent-based swaps</h3>
+        <p class="body">Say what you want. Solvers compete to fill it.</p>
+      </li>
+      <li>
+        <span class="tag tag-live">Live</span>
+        <h3>Covenant swaps</h3>
+        <p class="body">Post an offer and walk away. Bitcoin covenants enforce the swap, no need to stay online.</p>
+      </li>
+      <li>
+        <span class="tag">Coming</span>
+        <h3>Perpetual futures</h3>
+        <p class="body">Leverage without handing over your keys.</p>
+      </li>
+      <li>
+        <span class="tag">Coming</span>
+        <h3>Prediction markets</h3>
+        <p class="body">Trade on outcomes, settled on Bitcoin.</p>
+      </li>
+    </ul>
+  </div>
+</section>
+
+<section class="band band-raised cta" id="contact">
+  <div class="wrap">
+    <h2>Build your venue on STRIKER.</h2>
+    <p class="body-lg">Bring your users. We bring the engine.</p>
+    <div class="actions">
+      <a class="btn btn-primary" href="https://docs.striker.example">Start building →</a>
+      <a class="btn" href="#contact">Talk to us</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <span class="brand"><span class="wordmark">STRIKER</span><span class="by">by <a href="https://satora.io"><b>satora</b></a></span></span>
+    <span>Settled on Arkade · © 2026 Lendasat Inc.</span>
+  </div>
+</footer>
+</body>
+</html>

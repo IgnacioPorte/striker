@@ -1,0 +1,10 @@
+# Static site on Cloudflare Workers (static assets only, no Worker script).
+# Deploy: `npx wrangler@4 deploy` from this directory, or connect the repo in the
+# Cloudflare dashboard with root directory `website` and no build command.
+name = "striker-website"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./public"
+html_handling = "auto-trailing-slash"
+not_found_handling = "404-page"
