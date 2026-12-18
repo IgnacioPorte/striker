@@ -26,9 +26,15 @@ Any static file server works, e.g. `python3 -m http.server -d website/public 800
 
 ## Deploy (Cloudflare)
 
-Either connect the repository in the Cloudflare dashboard (Workers & Pages, root directory
-`website`, no build command, deploy command `npx wrangler deploy`), or run `npx wrangler@4 deploy`
-from `website/`. Cloudflare Pages also works unchanged: output directory `website/public`, no build.
+Every push to `main` that touches `website/` deploys it through
+`.github/workflows/website.yml`; it can also be run by hand from the Actions tab. The workflow
+needs two repository secrets:
+
+- `CLOUDFLARE_API_TOKEN`: create one in the Cloudflare dashboard (My Profile → API Tokens →
+  Create Token → "Edit Cloudflare Workers" template, limited to the account that hosts the site).
+- `CLOUDFLARE_ACCOUNT_ID`: shown by `npx wrangler@4 whoami` or on the account's dashboard home.
+
+To deploy by hand instead, run `npx wrangler@4 deploy` from `website/` after `npx wrangler@4 login`.
 
 ## Before launch
 
