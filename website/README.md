@@ -32,7 +32,7 @@ needs two repository secrets:
 
 - `STRIKER_CLOUDFLARE_API_TOKEN`: create one in the Cloudflare dashboard (My Profile → API Tokens →
   Create Token → "Edit Cloudflare Workers" template, limited to the account that hosts the site).
-- `CLOUDFLARE_ACCOUNT_ID`: shown by `npx wrangler@4 whoami` or on the account's dashboard home.
+- `STRIKER_CLOUDFLARE_ACCOUNT_ID`: shown by `npx wrangler@4 whoami` or on the account's dashboard home.
 
 To deploy by hand instead, run `npx wrangler@4 deploy` from `website/` after `npx wrangler@4 login`.
 
