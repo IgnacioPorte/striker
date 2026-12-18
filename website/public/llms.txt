@@ -30,4 +30,7 @@
 - [Website](https://striker.example/): overview for venues and integrators
 - [Documentation](https://docs.striker.example): integration guides and API reference
 - [satora](https://satora.io): the company behind STRIKER
+- [Source code](https://github.com/satoraHQ/striker): the STRIKER repository on GitHub
+- [Swap](https://app.satora.io): satora's swap app
+- [X](https://x.com/satora_io): @satora_io, news and updates
 - [Contact](mailto:hello-striker@satora.io): hello-striker@satora.io, for venues, wallets and brokers that want to integrate
