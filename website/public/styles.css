@@ -526,6 +526,20 @@ h3 {
   font-size: inherit;
   color: inherit;
 }
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.footer-links a {
+  color: var(--text-muted);
+}
+.footer-links a:hover {
+  color: #fff;
+}
 
 /* Phones: 16px gutters, shorter sections */
 @media (max-width: 640px) {
