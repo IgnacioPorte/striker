@@ -1,5 +1,9 @@
 # Offline checks only: formatting, lints, types, and both contract loaders against the golden
 # vectors. The regtest harness (`npm run harness`) needs arkd and runs locally.
+#
+# Each job runs only when files it checks have changed (see the `changes` job); a change to this
+# workflow, or a push whose base is unknown, runs everything. Skipped jobs report as passed, so
+# they can still be required checks.
 name: CI
 
 on:
@@ -7,8 +11,49 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      format: ${{ steps.filter.outputs.format }}
+      typescript: ${{ steps.filter.outputs.typescript }}
+      rust: ${{ steps.filter.outputs.rust }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: filter
+        env:
+          # The PR's base commit, or the commit main pointed at before this push.
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "Base commit unknown, running every job"
+            for job in format typescript rust; do echo "$job=true" >> "$GITHUB_OUTPUT"; done
+            exit 0
+          fi
+          git diff --name-only "$BASE" HEAD > changed.txt
+          echo "Changed files:"; cat changed.txt
+
+          all='^\.github/workflows/ci\.yml$'
+          # Anything dprint formats (dprint.json `includes`), plus its config and rustfmt.
+          format="$all|\.(ts|mts|mjs|rs|json|md|toml)$|^dprint\.json$|^rustfmt\.toml$|^scripts/rustfmt-nightly\.sh$"
+          # tsconfig.json `include`, plus the test entry points and npm config.
+          typescript="$all|^(spike|scripts|harness|contracts|sdk)/|^tsconfig(\.base)?\.json$|^package(-lock)?\.json$"
+          # The workspace; crates/contracts embeds contracts/vectors and contracts/*.json.
+          rust="$all|^crates/|^contracts/|^Cargo\.(toml|lock)$|^clippy\.toml$"
+
+          for job in format typescript rust; do
+            if grep -qE "${!job}" changed.txt; then echo "$job=true"; else echo "$job=false"; fi >> "$GITHUB_OUTPUT"
+          done
+          cat "$GITHUB_OUTPUT"
+
   format:
+    needs: changes
+    if: needs.changes.outputs.format == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,6 +64,8 @@ jobs:
       - uses: dprint/check@v2.5
 
   typescript:
+    needs: changes
+    if: needs.changes.outputs.typescript == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,6 +78,8 @@ jobs:
       - run: npm test
 
   rust:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
