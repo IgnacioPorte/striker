@@ -1,11 +1,18 @@
 {
   "extends": "./tsconfig.base.json",
-  "compilerOptions": { "noEmit": true, "allowImportingTsExtensions": true },
+  "compilerOptions": {
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "customConditions": [
+      "striker-source"
+    ]
+  },
   "include": [
     "spike/**/*.ts",
     "scripts/**/*.ts",
     "harness/**/*.ts",
     "contracts/**/*.ts",
-    "sdk/ts/**/*.ts"
+    "sdk/ts/src/**/*.ts",
+    "sdk/ts/test/**/*.ts"
   ]
 }

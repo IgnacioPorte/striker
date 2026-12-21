@@ -3,14 +3,13 @@
 // integers only, so every implementation hashes the same bytes.
 import { schnorr } from '@noble/curves/secp256k1.js';
 import { sha256 } from '@noble/hashes/sha2.js';
+import { hex, unhex } from './encoding.js';
 import type { Order, OrderBody } from './types.js';
 
 export const ORDER_TAG = 'striker/order/v1';
 export const CANCEL_TAG = 'striker/cancel/v1';
 
 const utf8 = (s: string) => new TextEncoder().encode(s);
-const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
-const unhex = (s: string) => Uint8Array.from(Buffer.from(s, 'hex'));
 
 export function canonicalJson(v: unknown): string {
   if (v === null || typeof v === 'string' || typeof v === 'boolean') return JSON.stringify(v);
@@ -45,7 +44,11 @@ export function signOrder(body: OrderBody, secret: Uint8Array): Order {
 
 export function verifyOrder(order: Order): boolean {
   const { signature, ...body } = order;
-  return schnorr.verify(unhex(signature), orderDigest(body), unhex(order.key));
+  try {
+    return schnorr.verify(unhex(signature), orderDigest(body), unhex(order.key));
+  } catch {
+    return false; // malformed hex in the signature or key
+  }
 }
 
 export const signCancel = (orderId: string, secret: Uint8Array) => hex(schnorr.sign(cancelDigest(orderId), secret));

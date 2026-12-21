@@ -3,9 +3,9 @@
 // Rust Striker (crates/striker) unless STRIKER_SUT says otherwise; the spike serves no API.
 // The SDK's refusals of a malicious Striker: offline in sdk/ts/test/check.test.ts, end to end in
 // 60-malicious-striker.test.ts.
+import { BTC } from '@satora/striker-sdk';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { BTC } from '../../sdk/ts/src/index.js';
 import { takerA } from '../actors/taker-a.js';
 import { takerB } from '../actors/taker-b.js';
 import {
@@ -146,7 +146,7 @@ test(
     // A silent taker: places a valid order, then ignores the signing request.
     const silent = await takerB(env, SELL + 20_000n);
     const client = silent.client(s.api);
-    const { signOrder } = await import('../../sdk/ts/src/index.js');
+    const { signOrder } = await import('@satora/striker-sdk');
     const coins = await silent.coins();
     await client.placeOrder(signOrder({
       market: { base: BTC, quote: usd.assetId },

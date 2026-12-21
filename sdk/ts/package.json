@@ -1,0 +1,31 @@
+{
+  "name": "@satora/striker-sdk",
+  "version": "0.1.0",
+  "description": "Taker SDK for the Striker API",
+  "type": "module",
+  "exports": {
+    ".": {
+      "striker-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@arkade-os/sdk": "0.5.20",
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.2.0",
+    "@scure/btc-signer": "2.4.1"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

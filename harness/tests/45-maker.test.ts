@@ -1,12 +1,12 @@
 // The standalone maker (`striker-maker`, crates/maker) against the Rust Striker: it rests its
 // offer through the API (docs/api.md §3.1), resumes it from its SQLite store after a restart, and
 // re-prices while running. Outcomes are checked on arkd's indexer.
+import { BTC } from '@satora/striker-sdk';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { BTC } from '../../sdk/ts/src/index.js';
 import { type MakerOffer, type MakerProcess, startMaker, writeMakerConfig } from '../actors/maker.js';
 import { takerB } from '../actors/taker-b.js';
 import {
