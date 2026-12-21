@@ -33,5 +33,7 @@ test('an order verifies under its key and fails after any change', () => {
   assert.ok(verifyOrder({ ...rest, market } as typeof order));
   assert.ok(!verifyOrder({ ...order, limit: { num: '98999', den: '1' } }));
   assert.ok(!verifyOrder({ ...order, payout: 'tark1evil' }));
+  assert.equal(verifyOrder({ ...order, signature: 'abc' }), false);
+  assert.equal(verifyOrder({ ...order, key: 'zz'.repeat(32) }), false);
   assert.throws(() => signOrder({ ...body, key: '11'.repeat(32) }, secret), /not the signing key/);
 });
