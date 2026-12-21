@@ -1,6 +1,6 @@
 // Taker B: our own taker, a plain Ark wallet trading through the Striker API with the TypeScript
 // taker SDK (sdk/ts). Fresh key per taker, funded from the faucet.
-import { StrikerClient, type TakerCoin, trade, type TradeParams } from '../../sdk/ts/src/index.js';
+import { StrikerClient, type TakerCoin, trade, type TradeParams } from '@satora/striker-sdk';
 import { coinsAt, type Env, faucet, freshSecret, harnessWallet, waitFor } from '../env.js';
 
 export async function takerB(env: Env, sats: bigint) {

@@ -76,6 +76,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+      - run: scripts/check-sdk-package.sh
 
   rust:
     needs: changes

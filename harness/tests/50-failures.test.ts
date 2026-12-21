@@ -2,10 +2,10 @@
 // here is a bare RFQ client (actors/rfq.ts) so it can fund deposits late, short or with assets;
 // Taker B is our SDK, or hand-driven where it misbehaves. Outcomes are checked on arkd's indexer.
 import { ArkAddress, Transaction } from '@arkade-os/sdk';
+import { BTC, checkFill, type OrderBody, type ServerMessage, signFill, signOrder } from '@satora/striker-sdk';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { BUY_BTC, offerContract, signQuote } from '../../contracts/offer.js';
-import { BTC, checkFill, type OrderBody, type ServerMessage, signFill, signOrder } from '../../sdk/ts/src/index.js';
 import { type RfqClient, rfqClient, type RfqQuote, type RfqStatus } from '../actors/rfq.js';
 import { type TakerB, takerB } from '../actors/taker-b.js';
 import {

@@ -30,6 +30,12 @@ const REGTEST_SCRIPT = fileURLToPath(new URL('../scripts/regtest.mjs', import.me
 /** arkd runs Arkade Script in its own signer from this version on; the harness tests nothing older. */
 const MIN_ARKD = [0, 9, 27];
 
+// Scenarios import the SDK by name. Without `--conditions=striker-source`, Node would load a
+// leftover `sdk/ts/dist` build instead of the working tree and test stale code.
+if (!import.meta.resolve('@satora/striker-sdk').endsWith('/sdk/ts/src/index.ts')) {
+  throw new Error('run the harness with --conditions=striker-source, as `npm run harness` does');
+}
+
 export const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
 export const unhex = (s: string) => Uint8Array.from(Buffer.from(s, 'hex'));
 export const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));

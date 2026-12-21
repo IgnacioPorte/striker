@@ -13,6 +13,7 @@ npm run regtest -- start                  # Ark Labs' arkade-regtest, pinned; ar
 npm run harness                           # builds the Rust SUT and striker-maker; starts strfry and Postgres in Docker if needed
 STRIKER_SUT='["./target/release/striker-sut"]' npm run harness   # another SUT
 STRIKER_DATABASE_URL=postgres://user:pw@host:5432 npm run harness  # another Postgres server
+node --conditions=striker-source --import tsx --test harness/tests/40-taker-b.test.ts  # one scenario (after building the SUT)
 (cd harness/actors/taker-a && node gen-contracts.mjs)              # after bumping @arkade-os/swap: refresh their deposit contract
 ```
 

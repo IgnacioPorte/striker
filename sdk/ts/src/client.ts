@@ -4,11 +4,9 @@ import { ArkAddress, SingleKey, Transaction } from '@arkade-os/sdk';
 import { schnorr } from '@noble/curves/secp256k1.js';
 import { randomBytes } from '@noble/hashes/utils.js';
 import { checkFill, FillRefused, signFill, type TakerCoin } from './check.js';
+import { base64, hex, unbase64 } from './encoding.js';
 import { signCancel, signOrder } from './order.js';
 import type { Book, ClientMessage, Info, Order, OrderBody, Rate, ServerMessage, SignRequest } from './types.js';
-
-const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
-const b64 = (b: Uint8Array) => Buffer.from(b).toString('base64');
 
 export class StrikerError extends Error {
   constructor(readonly code: string, message: string, readonly status?: number) {
@@ -129,7 +127,7 @@ export async function trade(p: TradeParams): Promise<TradeResult> {
     if ('orderId' in m && m.orderId !== orderId) return;
     try {
       if (m.type === 'sign') {
-        const arkTx = Transaction.fromPSBT(Buffer.from(m.arkTx, 'base64'));
+        const arkTx = Transaction.fromPSBT(unbase64(m.arkTx));
         let c;
         try {
           c = checkFill(arkTx, body, p.coins, p.checkpointTapscript, own);
@@ -145,8 +143,8 @@ export async function trade(p: TradeParams): Promise<TradeResult> {
           type: 'signature',
           roundId: m.roundId,
           orderId,
-          arkTx: b64(signed.arkTx.toPSBT()),
-          checkpoints: Object.fromEntries(Object.entries(signed.checkpoints).map(([i, t]) => [i, b64(t.toPSBT())])),
+          arkTx: base64(signed.arkTx.toPSBT()),
+          checkpoints: Object.fromEntries(Object.entries(signed.checkpoints).map(([i, t]) => [i, base64(t.toPSBT())])),
         });
       } else if (m.type === 'settled') {
         if (!checked) return fail(new StrikerError('protocol', 'settled before any signed round'));

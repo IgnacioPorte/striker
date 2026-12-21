@@ -13,6 +13,7 @@ import {
   type VirtualCoin,
 } from '@arkade-os/sdk';
 import { SigHash, TaprootControlBlock } from '@scure/btc-signer';
+import { hex, unhex } from './encoding.js';
 import { type AssetRef, BTC, type OrderBody } from './types.js';
 
 /** One of the taker's coins as its wallet knows it: value and assets, tree and spend leaf. */
@@ -34,7 +35,6 @@ export interface CheckedFill {
   received: bigint;
 }
 
-const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
 const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
 const leafBytes = ([cb, script]: TapLeafScript) => {
   const c = TaprootControlBlock.encode(cb);
@@ -80,7 +80,7 @@ export function checkFill(
 
   // Rebuild each coin's checkpoint exactly as arkd expects it (one output, the coin's value, at the
   // tree [operator unroll, the coin's leaf]).
-  const unroll = CSVMultisigTapscript.decode(Uint8Array.from(Buffer.from(checkpointTapscript, 'hex')));
+  const unroll = CSVMultisigTapscript.decode(unhex(checkpointTapscript));
   const rebuilt = coins.map(c => {
     const { arkTx: probe, checkpoints } = buildOffchainTx(
       [{ txid: c.coin.txid, vout: c.coin.vout, value: c.coin.value, tapTree: c.tapTree, tapLeafScript: c.leaf }],

@@ -5,8 +5,6 @@
 // indexer), and a later honest round on the same Striker must fill the same taker. A control per
 // mode shows the attack is real: a taker that signs without checking is shortchanged by arkd.
 import { Transaction } from '@arkade-os/sdk';
-import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
 import {
   BTC,
   checkFill,
@@ -18,7 +16,9 @@ import {
   signOrder,
   StrikerError,
   type TradeResult,
-} from '../../sdk/ts/src/index.js';
+} from '@satora/striker-sdk';
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
 import { type TakerB, takerB } from '../actors/taker-b.js';
 import {
   coinsAt,

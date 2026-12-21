@@ -6,9 +6,9 @@
 // program charges nothing for a coin this close to expiry and the shared stack's program is not
 // ours to change, so that refusal is tested offline (`renew::driver` unit tests).
 import { ArkAddress, type VirtualCoin } from '@arkade-os/sdk';
+import { BTC, StrikerClient } from '@satora/striker-sdk';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { BTC, StrikerClient } from '../../sdk/ts/src/index.js';
 import { takerB } from '../actors/taker-b.js';
 import {
   assetOf,

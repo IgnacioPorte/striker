@@ -5,8 +5,6 @@
 // and coins are checked against the book and arkd's indexer.
 import { ArkAddress } from '@arkade-os/sdk';
 import { sha256 } from '@noble/hashes/sha2.js';
-import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
 import {
   type BookOffer,
   BTC,
@@ -17,7 +15,9 @@ import {
   signOrder,
   StrikerClient,
   type TradeEvent,
-} from '../../sdk/ts/src/index.js';
+} from '@satora/striker-sdk';
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
 import { type TakerB, takerB } from '../actors/taker-b.js';
 import {
   assetOf,
