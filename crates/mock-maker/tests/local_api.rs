@@ -122,10 +122,15 @@ impl Mock {
         reply["quote"].clone()
     }
 
-    async fn socket(&self, topics: Value, since: Option<&Value>) -> Socket {
-        let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{}/v1/ws", self.addr))
+    async fn connect(&self) -> Socket {
+        tokio_tungstenite::connect_async(format!("ws://{}/v1/ws", self.addr))
             .await
-            .expect("WebSocket handshake");
+            .expect("WebSocket handshake")
+            .0
+    }
+
+    async fn socket(&self, topics: Value, since: Option<&Value>) -> Socket {
+        let mut socket = self.connect().await;
         let mut sub = json!({"type": "subscribe", "topics": topics});
         if let Some(since) = since {
             sub["since"] = since.clone();
@@ -142,6 +147,22 @@ impl Mock {
         assert_eq!(recv(&mut socket).await, json!({"type": "subscribed"}));
         socket
     }
+}
+
+async fn check_ping_pong(socket: &mut Socket) {
+    let payload = Bytes::from_static(b"keepalive");
+    socket
+        .send(Message::Pong(payload.clone()))
+        .await
+        .expect("pong");
+    socket
+        .send(Message::Ping(payload.clone()))
+        .await
+        .expect("ping");
+    assert_eq!(
+        socket.next().await.expect("pong frame").expect("read pong"),
+        Message::Pong(payload)
+    );
 }
 
 async fn recv(socket: &mut Socket) -> Value {
@@ -579,6 +600,101 @@ async fn replay_signals_captured_head_before_live_delivery_even_when_empty() {
     })
     .await
     .expect("replay completed before deadline");
+}
+
+#[tokio::test]
+async fn websocket_allows_control_frames_before_and_after_subscription() {
+    tokio::time::timeout(DEADLINE, async {
+        let mock = Mock::start().await;
+        let mut socket = mock.connect().await;
+        check_ping_pong(&mut socket).await;
+        socket
+            .send(Message::Text(
+                json!({"type": "subscribe", "topics": ["trades"]})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .expect("subscribe");
+        assert_eq!(recv(&mut socket).await, json!({"type": "subscribed"}));
+        assert_eq!(
+            recv(&mut socket).await,
+            json!({"type": "replayComplete", "cursor": null})
+        );
+        check_ping_pong(&mut socket).await;
+        mock.stop().await;
+    })
+    .await
+    .expect("WebSocket control frames completed before deadline");
+}
+
+#[tokio::test]
+async fn websocket_rejects_unsupported_application_frames_with_error_and_close() {
+    tokio::time::timeout(DEADLINE, async {
+        let mock = Mock::start().await;
+        let subscribe = Message::Text(
+            json!({"type": "subscribe", "topics": ["trades"]})
+                .to_string()
+                .into(),
+        );
+        let binary = Message::Binary(Bytes::from_static(b"test"));
+        for (live, frame, code) in [
+            (false, binary.clone(), "invalid_subscription"),
+            (true, binary, "unexpected_message"),
+            (true, subscribe, "unexpected_message"),
+        ] {
+            let mut socket = if live {
+                let mut socket = mock.subscribe(json!(["trades"]), None).await;
+                assert_eq!(
+                    recv(&mut socket).await,
+                    json!({"type": "replayComplete", "cursor": null})
+                );
+                socket
+            } else {
+                mock.connect().await
+            };
+            socket.send(frame).await.expect("send application frame");
+            let error = recv(&mut socket).await;
+            assert_eq!(error["type"], "error");
+            assert_eq!(error["error"]["code"], code);
+            assert!(matches!(socket.next().await, Some(Ok(Message::Close(_)))));
+        }
+        mock.stop().await;
+    })
+    .await
+    .expect("WebSocket errors completed before deadline");
+}
+
+#[tokio::test]
+async fn quote_expiry_must_fit_signed_timestamp() {
+    tokio::time::timeout(DEADLINE, async {
+        let mock = Mock::start().await;
+        let inventory = mock.ok(Method::GET, "/v1/inventory", None).await;
+        let id = inventory["offers"][0]["offerId"]
+            .as_str()
+            .expect("offer ID");
+        let path = format!("/v1/quotes/{id}");
+        let mut update = command("overflow", "1");
+        let max_ttl = i64::MAX - 1_800_000_000;
+        update["ttlSecs"] = json!((max_ttl + 1).to_string());
+        let (status, error) = mock.http(Method::POST, &path, Some(update)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(error["error"]["code"], "invalid_quote");
+        assert_eq!(error["error"]["message"], "expiry out of range");
+        assert!(error.get("quote").is_none());
+        assert!(error.get("rest").is_none());
+        assert_eq!(
+            mock.ok(Method::GET, "/v1/exposure", None).await["outstandingQuotes"],
+            json!([])
+        );
+        let mut update = command("at-limit", "1");
+        update["ttlSecs"] = json!(max_ttl.to_string());
+        let reply = mock.ok(Method::POST, &path, Some(update)).await;
+        assert_eq!(reply["quote"]["expiry"], i64::MAX.to_string());
+        mock.stop().await;
+    })
+    .await
+    .expect("expiry checks completed before deadline");
 }
 
 #[tokio::test]

@@ -295,6 +295,7 @@ impl Fixture {
         let expiry = self
             .now
             .checked_add(positive(&update.ttl_secs, "ttlSecs")?)
+            .filter(|&expiry| i64::try_from(expiry).is_ok())
             .ok_or_else(|| ApiError::bad("invalid_quote", "expiry out of range"))?;
         // Like the existing maker store, expiry (in whole seconds) advances strictly per asset.
         // Refuse rather than silently extending the caller's risk window.

@@ -292,17 +292,23 @@ async fn trade_session(socket: &mut WebSocket, app: App) {
     // Register before taking the first journal snapshot. Notifications are only wake-ups;
     // the journal, not the channel, supplies every entry even when notifications coalesce.
     let mut appended = app.appended.subscribe();
-    let Some(Ok(Message::Text(text))) = socket.recv().await else {
-        return;
-    };
-    let mut subscription = match subscribe(&app, &text) {
-        Ok(subscription) => subscription,
-        Err(err) => {
-            let mut body = err.body();
-            body["type"] = json!("error");
-            let _ = send(socket, &body).await;
-            let _ = socket.send(Message::Close(None)).await;
-            return;
+    let mut subscription = loop {
+        let result = match socket.recv().await {
+            Some(Ok(Message::Text(text))) => subscribe(&app, &text),
+            Some(Ok(Message::Binary(_))) => Err(ApiError::bad(
+                "invalid_subscription",
+                "expected a text subscribe message",
+            )),
+            // Axum responds to Ping automatically. Neither control frame is a subscription.
+            Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
+            Some(Ok(Message::Close(_)) | Err(_)) | None => return,
+        };
+        match result {
+            Ok(subscription) => break subscription,
+            Err(err) => {
+                send_error_and_close(socket, err).await;
+                return;
+            }
         }
     };
     if replay(socket, &app, &mut subscription).await.is_err() {
@@ -320,10 +326,24 @@ async fn trade_session(socket: &mut WebSocket, app: App) {
             _ = appended.changed() => {}
             message = socket.recv() => match message {
                 Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
-                _ => return,
+                Some(Ok(Message::Text(_) | Message::Binary(_))) => {
+                    send_error_and_close(socket, ApiError::bad(
+                        "unexpected_message",
+                        "no application messages are accepted after subscribe",
+                    )).await;
+                    return;
+                }
+                Some(Ok(Message::Close(_)) | Err(_)) | None => return,
             },
         }
     }
+}
+
+async fn send_error_and_close(socket: &mut WebSocket, err: ApiError) {
+    let mut body = err.body();
+    body["type"] = json!("error");
+    let _ = send(socket, &body).await;
+    let _ = socket.send(Message::Close(None)).await;
 }
 
 async fn replay(

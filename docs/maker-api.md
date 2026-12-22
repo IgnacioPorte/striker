@@ -10,6 +10,13 @@ rates, and times are canonical decimal strings, not JSON numbers. Times are Unix
 amounts are Arkade base units and BTC amounts are sats. `assetId` is an Arkade asset ID;
 `offerId` is the lowercase hex of the offer's scriptPubKey, stable across fills and renewals.
 
+Loopback binding alone is not a security boundary against a local browser. Before implementing
+this API on the real maker, require validation of the HTTP `Host` against the configured local
+listener and reject untrusted browser `Origin` values, including on WebSocket upgrades. Protect
+state-changing commands (including pause, resume and quoting) from unauthorized requests.
+The real authentication and request-authorization design is still open; the mock does not
+implement these protections and must not be used with real keys, data or funds.
+
 ## Quotes and control
 
 `POST /v1/quotes/<offerId>` requests one new `buyBtc` quote:
@@ -30,6 +37,15 @@ The size is the maximum currently offered, not an instruction to move wallet fun
 the signed `floor` (`remaining units at signing - size`), the minimum asset balance the
 covenant must retain. Fills consume the units above that floor, so each successive fill can use
 less of the original size. Quotes on one offer share its liquidity; their sizes are not additive.
+
+If an older trade is `matched` or `submitted`, the balance used to sign still includes those
+pending units. For example, with 1,000,000 units, a pending sale of 2,000 and a new quote of
+size 10,000, the floor is 990,000. If the earlier trade settles, at most 8,000 units remain
+fillable under the new quote. If it fails, up to 10,000 can still fill, never more. Do not
+lower the floor in anticipation of settlement. Treat size as an upper bound, not guaranteed
+capacity: when a match becomes known, account for pending units before re-quoting. Use
+`remaining.units` from the latest verified fill or refresh inventory for the settled balance,
+and check pending exposure separately. The verified stream does not publish matches.
 
 `200` acknowledges that Striker accepted **this exact signature**. It does not guarantee the
 quote is still on the book, current, or unexpired. The mock simulates acceptance by default;
@@ -72,8 +88,9 @@ one hash, so never use `quoteId` alone to find a quote.
 The mock signs with the shared `striker/quote/v2` encoding and a deterministic test key. The
 existing real maker uses the signature to record Striker's acceptance; this draft does not
 change that store. The signed `expiry` advances strictly for each asset and is the quote's
-revision, not a trade ID or cursor. The mock rejects a command whose `now + ttlSecs` is not
-later than the last signed expiry (`409 stale_quote`), rather than extending the risk window.
+revision, not a trade ID or cursor. The mock rejects `now + ttlSecs` above `i64::MAX` before
+signing (`400 invalid_quote`). It also rejects an expiry that is not later than the last
+signed expiry (`409 stale_quote`), rather than extending the risk window.
 
 For example, advance one second and request rate `2/100` with `commandId: "quote-b"` and the
 same lifetime. The new quote B has a different `quoteId` and expiry `1800000004`. B supersedes A for new quoting, but does
@@ -207,7 +224,10 @@ upstream Striker cursor. Reuse a checkpoint for the same subscriptions; if addin
 requires older history, replay from the start with the deduplication ledger intact and only
 when continuity is known. An invalid or foreign cursor produces
 `{ "type": "error", "error": { "code": "invalid_cursor", "message": "…" } }` and closes
-the socket without an acknowledgement or replay marker.
+the socket without an acknowledgement or replay marker. Protocol-level Ping and Pong are
+allowed before and after subscription. A binary frame before subscription returns
+`invalid_subscription`; any text or binary frame after subscription returns
+`unexpected_message`. Both errors use the same envelope and are followed by a Close frame.
 
 Here is the verified trade that sold 2,000 units for 21 sats using A after B was signed. It
 meets A's 20-sat minimum, not B's 40-sat minimum:
