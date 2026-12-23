@@ -184,17 +184,32 @@ async fn accepted_base_sale_is_reconciled_after_hedger_restart() {
             .expect("restore quote and subscribe without a fresh bid");
         assert_eq!(restarted.quote(), &quote);
         let recovered = restarted
-            .hedge_next(&mut base)
+            .hedge_replay(&mut base)
             .await
-            .expect("reconcile replay");
+            .expect("reconcile replay")
+            .expect("the unfinished trade is replayed");
         assert_eq!(base.lookups, [pending.attempt_id.as_str()]);
         assert_eq!(recovered, accepted.1);
         assert_eq!(base.sales, [accepted.0]);
         let cursor = event["cursor"].as_str().expect("verified cursor");
-        assert_eq!(
-            journal(&path, &mock.addr, &event).await,
-            (pending, Some(recovered), Some(cursor.into()))
-        );
+        assert!(!cursor.is_empty());
+        let completed = (pending.clone(), Some(recovered), Some(cursor.into()));
+        assert_eq!(journal(&path, &mock.addr, &event).await, completed);
+
+        // This fresh connection must subscribe *after* the only trade. A replay from the
+        // beginning would find that trade instead of immediately ending catch-up.
+        let caught_up = Hedger::open(addr, offer, &path, None)
+            .await
+            .expect("restore the completed hedge's quote and checkpoint");
+        assert_eq!(caught_up.quote(), &quote);
+        let outcome = caught_up
+            .hedge_replay(&mut base)
+            .await
+            .expect("complete replay");
+        assert_eq!(outcome, None, "the replay must skip the completed trade");
+        assert_eq!(base.sales.as_slice(), std::slice::from_ref(&pending));
+        assert_eq!(base.lookups, [pending.attempt_id.as_str()]);
+        assert_eq!(journal(&path, &mock.addr, &event).await, completed);
         mock.stop().await;
     })
     .await
@@ -231,7 +246,7 @@ async fn rejected_base_sale_stays_unresolved_after_hedger_restart() {
             .await
             .expect("restore quote and subscribe without a fresh bid");
         let unresolved = restarted
-            .hedge_next(&mut base)
+            .hedge_replay(&mut base)
             .await
             .expect_err("the rejected sale must not be recovered as accepted");
         assert_eq!(

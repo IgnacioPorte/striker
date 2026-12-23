@@ -111,10 +111,27 @@ impl Hedger {
         &self.quote
     }
 
-    /// Read one trade from the socket. A replay reconciles the durable attempt by ID; even a
-    /// negative lookup is not permission to sell again after an uncertain submission.
+    /// Hedge the first trade, waiting for a live trade if replay is empty.
     pub async fn hedge_next(mut self, venue: &mut impl FakeBaseVenue) -> Result<String> {
-        let fill = maker::next_fill(&mut self.stream).await?;
+        loop {
+            if let maker::Event::Fill(fill) = maker::next_event(&mut self.stream).await? {
+                return self.hedge_fill(fill, venue).await;
+            }
+        }
+    }
+
+    /// Handle the one scripted trade during catch-up, without waiting for a live trade.
+    /// `None` means replay was empty, not that a new delivery checkpoint was committed.
+    pub async fn hedge_replay(mut self, venue: &mut impl FakeBaseVenue) -> Result<Option<String>> {
+        match maker::next_event(&mut self.stream).await? {
+            maker::Event::Fill(fill) => self.hedge_fill(fill, venue).await.map(Some),
+            maker::Event::ReplayComplete => Ok(None),
+        }
+    }
+
+    // A replay reconciles the durable attempt by ID. A negative lookup is not permission
+    // to sell again after an uncertain submission.
+    async fn hedge_fill(mut self, fill: Value, venue: &mut impl FakeBaseVenue) -> Result<String> {
         if fill["side"] != "buyBtc"
             || fill["offerId"] != self.quote["offerId"]
             || fill["quote"] != self.quote
