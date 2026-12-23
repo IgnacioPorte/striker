@@ -3,7 +3,8 @@
 A standalone Striker maker. It holds a plain Ark wallet, moves liquidity into one offer covenant
 per asset (`contracts/offer.ark`), signs quotes on it and rests them with Striker over its API
 (`POST /v1/offers`, [docs/api.md §3.1](../../docs/api.md)). It depends on `striker-common`, never on
-the server crate.
+the server crate. The hedger-facing [local API draft](../../docs/maker-api.md) is currently
+served only by the standalone mock maker.
 
 ```sh
 cargo build -p striker-maker

@@ -2040,6 +2040,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "striker-mock-maker"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "bitcoin",
+ "futures",
+ "hex",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "serde",
+ "serde_json",
+ "striker-common",
+ "striker-contracts",
+ "tokio",
+ "tokio-tungstenite",
+]
+
+[[package]]
 name = "stringprep"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
