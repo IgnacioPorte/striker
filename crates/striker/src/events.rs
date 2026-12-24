@@ -181,11 +181,7 @@ impl Trade {
     /// its coin to output `vout`, holding `sats` and `units`.
     pub fn new(offer: &RestingOffer, txid: Txid, vout: u32, sats: u64, units: u64) -> Self {
         let new_coin = OutPoint::new(txid, vout);
-        let mut id = Vec::with_capacity(48);
-        id.extend_from_slice(b"striker/trade/v1");
-        id.extend_from_slice(txid.as_byte_array());
-        id.extend_from_slice(&vout.to_le_bytes());
-        let trade_id = hex::encode(&sha256::Hash::hash(&id).as_byte_array()[..16]);
+        let trade_id = wire::trade_id(new_coin);
         Self {
             event: wire::TradeEvent {
                 cursor: 0,

@@ -1,11 +1,23 @@
 //! Wire types of the Striker API v1 (docs/api.md), mirroring sdk/ts/src/types.ts. Amounts are
 //! decimal strings.
 
+use bitcoin::hashes::sha256;
+use bitcoin::hashes::Hash;
+use bitcoin::hex::DisplayHex;
+use bitcoin::OutPoint;
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
 pub const BTC: &str = "btc";
+
+/// The stable API trade id for the maker's replacement output in a fill transaction.
+pub fn trade_id(change: OutPoint) -> String {
+    let mut id = b"striker/trade/v1".to_vec();
+    id.extend_from_slice(change.txid.as_byte_array());
+    id.extend_from_slice(&change.vout.to_le_bytes());
+    sha256::Hash::hash(&id).as_byte_array()[..16].to_lower_hex_string()
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rate {
