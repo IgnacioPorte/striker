@@ -9,8 +9,10 @@
 
 pub mod api;
 pub mod config;
+mod reports;
 pub mod service;
 pub mod store;
+mod verified;
 pub mod wallet;
 
 use striker_contracts::offer::Side;

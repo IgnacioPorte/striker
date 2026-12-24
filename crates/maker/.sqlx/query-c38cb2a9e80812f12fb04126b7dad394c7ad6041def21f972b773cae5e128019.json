@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE offers SET coin = ?, sats = ?, units = ?, updated_at = ?\n             WHERE asset = ? AND epoch = ? AND state = 'resting' AND coin = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "c38cb2a9e80812f12fb04126b7dad394c7ad6041def21f972b773cae5e128019"
+}

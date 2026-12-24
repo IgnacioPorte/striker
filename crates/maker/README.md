@@ -58,22 +58,43 @@ Amounts are decimal strings, as in the API. Unknown fields are refused.
 1. Connects to arkd and Striker (`GET /v1/info`: network, operator, Striker's `cosigner` key and
    `renewWindow`, which every offer pins for renewal; a stored offer with another window stops the
    maker).
-2. For each offer: it looks up the offer in its store (epoch, Striker key, `maxFee`; a stored
-   address that these no longer give, e.g. from an older covenant, stops the maker) and, if the
-   covenant holds a coin, resumes it; otherwise it waits until the wallet holds `sats` and
-   `units`, then moves them into the covenant (an offer whose coin is gone is rested anew at the
-   next epoch, with the configured `maxFee`). It
-   reuses the stored quote if it still has the configured price and more than half its lifetime,
-   else signs a new `buyBtc` quote, and submits it.
-3. Every `pollSecs`: re-reads the config file; re-signs a quote that is past half its lifetime or
-   whose `rate`/`minFill` changed (always with a later expiry, which Striker requires), and
-   re-submits an offer that Striker's book no longer shows (e.g. after Striker restarted, or while
-   Striker renews its coin). Striker renews the offer's coin before it expires (DESIGN.md §8); the
-   maker follows the coin Striker's book shows and records it in its store.
-   Changing `sats`/`units`/`maxFee` of an offer that is already resting has no effect.
+2. Resumes every resting offer from its **stored predecessor**, including offers no longer
+   configured for quoting. A stored address that the terms no longer give stops the maker. Only
+   new offers and interrupted funding look for an unspent coin at the address or move funds from
+   the wallet. Missing history never starts a fresh epoch.
+3. For each offer it follows `offer:<script>` ([public reports](../../docs/api.md#61-trades-renewals-and-withdrawals))
+   and independently checks arkd at startup and every `pollSecs`, before quoting. The book only
+   tells the maker whether it needs to resubmit, never what was filled.
+4. When reconciled, it submits a stored or fresh `buyBtc` quote. Every poll it reloads the file,
+   re-signs when due or when `rate`/`minFill` changed (always with a later expiry), and resubmits
+   missing listings. Depleted offers and expired, unrefreshed quotes are still observed. Changing
+   `sats`/`units`/`maxFee` of an offer that is already resting has no effect.
 
 A re-priced quote does not revoke the old one: anyone holding it can fill against it until it
 expires, so keep `quoteTtlSecs` short.
+
+## Verification and recovery
+
+For a sale, the tracked coin must match the stored balances and lead through its spending
+checkpoint to the Ark transaction's input and same-index change on the offer script. The maker
+requires the indexed change VTXO **and** its transaction chain, not just a spent flag. arkd
+v0.9.27 projects inputs on acceptance but adds outputs on finalization, which can happen at
+submission in one-shot mode. A later `FinalizeTx` call does not necessarily mark that boundary.
+The maker checks the fill witness against the exact locally signed quote, even if the rest reply
+was lost or the price has since changed. It checks the indexed deltas, rate, minimum, floor,
+creation time and any reports. Only then does it advance the position and record the fill in
+one commit. A batch renewal instead needs a unique same-script leaf in the spending commitment,
+later expiry, unchanged units and a sats reduction within `maxFee`.
+
+A missing report gets one poll for replay. A match or submission without a terminal report gets
+10 seconds from local receipt. After that the same independent checks can resolve the movement,
+even without the book or feed; **time alone proves nothing**. Missing indexer data, unknown
+spends or missing local terms retain the predecessor and stop quoting until reconciliation.
+Observation continues. A confirmed contradiction logs `DISPUTED` and persistently stops new
+signatures and submissions across all offers. A late contradictory report cannot erase an
+already recorded movement. Inspect the reports, original quote and arkd history; restarting or
+editing the price does not clear a dispute. There is no automatic dispute override or revocation
+of already signed quotes.
 
 ## Store
 
@@ -82,10 +103,22 @@ SQLite through sqlx, schema in [migrations/](./migrations), applied at start:
 - `maker`: the maker's public key. The store refuses to open under another key; the secret stays in
   the config.
 - `offers`: per asset, the epoch, the Striker key, renew window and `maxFee` the address commits
-  to, the address, the liquidity rested, and whether the funding is still `funding` or `resting` (recorded
+  to, the address, the last confirmed balances, and whether the funding is still `funding` or `resting` (recorded
   before the funding transaction goes out, so a maker stopped halfway finds the coin on restart).
 - `quotes`: every quote signed and whether Striker accepted it. A new quote always expires later
   than the last one stored, which Striker requires, also across restarts.
+- `offer_reports`: append each public report with its local receipt time. `MAX(cursor)` per
+  offer is the exclusive resume point. No fabricated cursor for an unreported spend.
+- `trades` and `pending_trades` (views): latest state and exposure per attempt. Matches,
+  submissions, settlements awaiting evidence and disputes remain pending; a failure releases
+  only that attempt. A different finalized spend also rules out a competing submission.
+- `movements`: one verified transition per old coin. `verified_trades` and `renewals` separate
+  sales (stable public trade ID, quote row, actual sats and units) from batch fees. Both include
+  remaining balances and immutable first `verified_at_ms` (Unix milliseconds).
+
+On upgrade, an older store's book pointer may already be ahead of its funding balances. The
+maker first locates the unique original funding output in arkd's script history using the stored
+amounts. If that cannot be established, it does not guess a starting point.
 
 Queries are checked at compile time against the offline data in [.sqlx/](./.sqlx), committed, so
 `cargo clippy` and `cargo test` need no database. After changing a query or a migration,

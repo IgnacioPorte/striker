@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT rate_num, rate_den, floor, min_fill, expiry, message, signature\n               FROM quotes WHERE asset = ? AND epoch = ? ORDER BY id DESC LIMIT 1",
+  "query": "SELECT rate_num, rate_den, floor, min_fill, expiry, message, signature\n               FROM quotes WHERE asset = ? AND epoch = ? AND (? IS NULL OR signature = ?)\n               ORDER BY id DESC LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -82,7 +82,7 @@
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 4
     },
     "nullable": [
       false,
@@ -94,5 +94,5 @@
       false
     ]
   },
-  "hash": "00bfe8f49c7c7916806b5cc997f124c02298602c67ea32442524fc8326cce0f1"
+  "hash": "fd7b1571a8b2f65273062c1a35e249f774b66cf53eb5f6c6ccb2a9ea9e5f6e27"
 }

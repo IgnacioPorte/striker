@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE offer_reports SET dispute = ? WHERE offer_id = ? AND trade_id = ? AND dispute IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "73fb7e8933259dad3487f7f201a9b8174733995d5b94db2348af8895455cff43"
+}

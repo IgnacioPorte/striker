@@ -1,0 +1,218 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT m.*, q.asset AS \"asset?\", q.message AS \"message?\", q.rate_num AS \"num?\",\n                  q.rate_den AS \"den?\", q.expiry AS \"expiry?\"\n           FROM movements m LEFT JOIN quotes q ON q.id = m.quote_id\n           WHERE m.offer_id = ? AND (m.trade_id = ? OR m.old_coin = ?)",
+  "describe": {
+    "columns": [
+      {
+        "name": "offer_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "movements",
+            "name": "offer_id"
+          }
+        }
+      },
+      {
+        "name": "old_coin",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "movements",
+            "name": "old_coin"
+          }
+        }
+      },
+      {
+        "name": "new_coin",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "movements",
+            "name": "new_coin"
+          }
+        }
+      },
+      {
+        "name": "txid",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "movements",
+            "name": "txid"
+          }
+        }
+      },
+      {
+        "name": "remaining_sats",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "movements",
+            "name": "remaining_sats"
+          }
+        }
+      },
+      {
+        "name": "remaining_units",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "movements",
+            "name": "remaining_units"
+          }
+        }
+      },
+      {
+        "name": "verified_at_ms",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "movements",
+            "name": "verified_at_ms"
+          }
+        }
+      },
+      {
+        "name": "trade_id",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "movements",
+            "name": "trade_id"
+          }
+        }
+      },
+      {
+        "name": "quote_id",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "movements",
+            "name": "quote_id"
+          }
+        }
+      },
+      {
+        "name": "sats",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "movements",
+            "name": "sats"
+          }
+        }
+      },
+      {
+        "name": "units",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "movements",
+            "name": "units"
+          }
+        }
+      },
+      {
+        "name": "fee",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "movements",
+            "name": "fee"
+          }
+        }
+      },
+      {
+        "name": "asset?",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "quotes",
+            "name": "asset"
+          }
+        }
+      },
+      {
+        "name": "message?",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "quotes",
+            "name": "message"
+          }
+        }
+      },
+      {
+        "name": "num?",
+        "ordinal": 14,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "quotes",
+            "name": "rate_num"
+          }
+        }
+      },
+      {
+        "name": "den?",
+        "ordinal": 15,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "quotes",
+            "name": "rate_den"
+          }
+        }
+      },
+      {
+        "name": "expiry?",
+        "ordinal": 16,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "quotes",
+            "name": "expiry"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "0274280ecdc9b7c27bb1a012bb204c9266c90ed20646f873ef0822d1ec811fb4"
+}

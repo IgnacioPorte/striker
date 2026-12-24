@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT needs_anchor FROM offers WHERE asset = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "needs_anchor",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "offers",
+            "name": "needs_anchor"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7f789a95071d9ca58a2428d5eb6e938dfd78c9cb199665ab17e5eedd4bb30ae9"
+}

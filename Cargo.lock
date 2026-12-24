@@ -2027,6 +2027,7 @@ dependencies = [
  "ark-core",
  "ark-grpc",
  "bitcoin",
+ "futures",
  "hex",
  "http-body-util",
  "hyper",
@@ -2037,6 +2038,7 @@ dependencies = [
  "striker-common",
  "striker-contracts",
  "tokio",
+ "tokio-tungstenite",
 ]
 
 [[package]]

@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT report, cursor, state, received_at_ms FROM offer_reports r\n             WHERE offer_id = ? AND (trade_id = ? OR (old_coin = ? AND\n               (state IN ('settled', 'renewal') OR (state = 'submitted' AND NOT EXISTS\n                 (SELECT 1 FROM offer_reports n WHERE n.offer_id = r.offer_id\n                  AND n.trade_id = r.trade_id AND n.cursor > r.cursor)))))\n             ORDER BY cursor",
+  "describe": {
+    "columns": [
+      {
+        "name": "report",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "offer_reports",
+            "name": "report"
+          }
+        }
+      },
+      {
+        "name": "cursor",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "offer_reports",
+            "name": "cursor"
+          }
+        }
+      },
+      {
+        "name": "state",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "offer_reports",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "name": "received_at_ms",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "offer_reports",
+            "name": "received_at_ms"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "6874c1428e93906e08e76d53c4368e2046edbfffe5f8ece16776285555e3651d"
+}

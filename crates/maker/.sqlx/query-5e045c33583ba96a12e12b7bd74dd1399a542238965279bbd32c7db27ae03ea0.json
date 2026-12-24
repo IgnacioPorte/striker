@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO movements (offer_id, old_coin, new_coin, txid, remaining_sats,\n                remaining_units, verified_at_ms, trade_id, quote_id, sats, units, fee)\n             VALUES (?, ?, ?, ?, ?, ?, ?, ?,\n                (SELECT id FROM quotes WHERE asset = ? AND epoch = ? AND signature = ?), ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 14
+    },
+    "nullable": []
+  },
+  "hash": "5e045c33583ba96a12e12b7bd74dd1399a542238965279bbd32c7db27ae03ea0"
+}

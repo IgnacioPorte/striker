@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO offer_reports (offer_id, cursor, received_at_ms, trade_id, old_coin, state, report)\n               VALUES (?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "0bafbf0ddd132f0d8a54a8eb5ffd87b48080e5d80794247f89113a35771a6b40"
+}

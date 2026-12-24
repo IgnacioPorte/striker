@@ -11,10 +11,12 @@ use crate::api::Response;
 use crate::config::Config;
 use crate::config::OfferConfig;
 use crate::config::Price;
+use crate::reports;
 use crate::store::OfferRow;
 use crate::store::OfferState;
 use crate::store::QuoteRow;
 use crate::store::Store;
+use crate::verified;
 use crate::wallet::Liquidity;
 use crate::wallet::Maker;
 use crate::SIDE;
@@ -39,8 +41,9 @@ use striker_common::Error;
 use striker_common::Result;
 use striker_contracts::offer::Offer;
 use striker_contracts::offer::Quote;
+use tokio::task::JoinSet;
 
-/// How long to wait for the wallet to be funded before saying so again.
+/// Initial wallet funding wait. Once tracking a position, funding is checked each poll.
 const FUNDING_LOG_EVERY: Duration = Duration::from_secs(60);
 
 /// One JSON event per stdout line: `wallet`, `resting`, `quote`, `log`, `error`.
@@ -54,7 +57,7 @@ pub fn emit(event: &str, body: Value) {
     let _ = out.flush();
 }
 
-fn log(line: impl Into<String>) {
+pub(crate) fn log(line: impl Into<String>) {
     emit("log", json!({ "line": line.into() }));
 }
 
@@ -118,6 +121,15 @@ impl Live {
     }
 }
 
+/// Tracking outlives a quote. Even expired, depleted and unlisted offers need recovery.
+struct Tracked {
+    asset: AssetId,
+    offer: Offer,
+    resumed: bool,
+    announced: bool,
+    waiting: Option<OutPoint>,
+}
+
 pub struct Service {
     config_path: PathBuf,
     config: Config,
@@ -131,7 +143,8 @@ pub struct Service {
     /// Striker's renew window (seconds), which every offer pins too.
     renew_window: i64,
     store: Store,
-    live: Vec<Live>,
+    tracked: Vec<Tracked>,
+    feeds: JoinSet<()>,
 }
 
 impl Service {
@@ -169,7 +182,8 @@ impl Service {
             striker,
             cosigner,
             renew_window,
-            live: vec![],
+            tracked: vec![],
+            feeds: JoinSet::new(),
         })
     }
 
@@ -182,43 +196,59 @@ impl Service {
                 "pubkey": self.maker.keypair.x_only_public_key().0.to_string(),
             }),
         );
-        for o in self.config.offers.clone() {
-            let (live, resumed) = self.rest(&o).await?;
-            self.submit(&live).await?;
-            emit(
-                "resting",
-                json!({
-                    "asset": live.asset.to_string(),
-                    "pubkey": live.offer.quote_terms.maker.to_string(),
-                    "epoch": live.offer.quote_terms.epoch.to_string(),
-                    "striker": live.offer.renew_terms.striker.to_string(),
-                    "renewWindow": live.offer.renew_terms.renew_window.to_string(),
-                    "maxFee": live.offer.renew_terms.max_fee.to_string(),
-                    "offerAddress": live.offer.instance.address().encode(),
-                    "expiry": live.quote.expiry.to_string(),
-                    "resumed": resumed,
-                }),
-            );
-            self.live.push(live);
+        // Restore every predecessor before signing anything, even if configuration order
+        // changed or an asset is no longer being quoted.
+        for asset in self.store.resting_assets().await? {
+            let row = self
+                .store
+                .offer(&asset)
+                .await?
+                .context("missing resting offer")?;
+            let asset = asset.parse().context("stored asset")?;
+            let offer = self.covenant(asset, Some(&row), row.max_fee)?;
+            self.track(asset, offer, true);
         }
+        let mut unfunded = self.config.offers.clone();
+        unfunded.retain(|o| !self.tracked.iter().any(|t| t.asset == o.asset));
         loop {
-            tokio::time::sleep(Duration::from_secs(self.config.poll_secs)).await;
+            for o in std::mem::take(&mut unfunded) {
+                match self.prepare(&o).await {
+                    Ok((offer, resumed)) => self.track(o.asset, offer, resumed),
+                    Err(e) => {
+                        log(format!("offer {}: {e}", o.asset));
+                        unfunded.push(o);
+                    }
+                }
+            }
             if let Err(e) = self.tick().await {
-                log(format!("tick: {e}"));
+                log(format!("quoting stopped: {e}"));
+            }
+            tokio::time::sleep(Duration::from_secs(self.config.poll_secs)).await;
+            match Config::load(&self.config_path) {
+                Ok(c) => self.config = c,
+                Err(e) => log(format!("config not reloaded: {e}")),
             }
         }
     }
 
-    /// Resumes the offer from the store, or funds it from the wallet; then makes sure it has a
-    /// live quote at the configured price. `true`: the offer was already resting.
-    ///
-    /// A stored offer keeps the `maxFee` its address commits to; a changed `maxFee` in the config
-    /// applies when the offer is next rested anew (at the next epoch).
-    async fn rest(&mut self, o: &OfferConfig) -> Result<(Live, bool)> {
-        let asset = o.asset.to_string();
+    fn track(&mut self, asset: AssetId, offer: Offer, resumed: bool) {
+        self.feeds.spawn(reports::watch(
+            self.store.clone(),
+            self.config.striker_url.clone(),
+            hex::encode(offer.instance.script_pubkey().as_bytes()),
+        ));
+        self.tracked.push(Tracked {
+            asset,
+            offer,
+            resumed,
+            announced: false,
+            waiting: None,
+        });
+    }
+
+    fn covenant(&self, asset: AssetId, row: Option<&OfferRow>, max_fee: u64) -> Result<Offer> {
         let cosigner = self.cosigner.to_string();
-        let row = self.store.offer(&asset).await?;
-        let (mut epoch, max_fee) = match &row {
+        let (epoch, max_fee) = match row {
             Some(r) if r.striker != cosigner => {
                 return Err(Error(format!(
                     "offer {asset} pins Striker key {}, but this Striker is {cosigner}",
@@ -232,20 +262,17 @@ impl Service {
                 )));
             }
             Some(r) => (r.epoch, r.max_fee),
-            None => (0, o.max_fee),
+            None => (0, max_fee),
         };
-        let mut offer = self.maker.offer(
+        let offer = self.maker.offer(
             &self.info,
-            o.asset,
+            asset,
             epoch,
             self.cosigner,
             self.renew_window,
             max_fee,
         )?;
-        if let Some(r) = row
-            .as_ref()
-            .filter(|r| r.address != offer.instance.address().encode())
-        {
+        if let Some(r) = row.filter(|r| r.address != offer.instance.address().encode()) {
             return Err(Error(format!(
                 "offer {asset}: the store's address {} is not this covenant's {} (stored under \
                  another contract version?)",
@@ -253,27 +280,20 @@ impl Service {
                 offer.instance.address().encode()
             )));
         }
-        let mut coin = self.find_coin(&offer).await?;
-        if coin.is_none() && row.as_ref().is_some_and(|r| r.state == OfferState::Resting) {
-            // Filled out or withdrawn: rest anew under the next epoch.
-            epoch += 1;
-            log(format!(
-                "offer {asset} holds no coin: resting it anew at epoch {epoch}"
-            ));
-            offer = self.maker.offer(
-                &self.info,
-                o.asset,
-                epoch,
-                self.cosigner,
-                self.renew_window,
-                o.max_fee,
-            )?;
-            coin = self.find_coin(&offer).await?;
-        }
+        Ok(offer)
+    }
+
+    /// Only a new or interrupted funding may discover its coin by address. Never reset a
+    /// resting position to the book, a later unspent coin, or configured funding amounts.
+    async fn prepare(&self, o: &OfferConfig) -> Result<(Offer, bool)> {
+        let asset = o.asset.to_string();
+        let row = self.store.offer(&asset).await?;
+        let offer = self.covenant(o.asset, row.as_ref(), o.max_fee)?;
+        let coin = self.find_coin(&offer).await?;
         let mut stored = OfferRow {
-            asset: asset.clone(),
-            epoch,
-            striker: cosigner,
+            asset,
+            epoch: offer.quote_terms.epoch,
+            striker: self.cosigner.to_string(),
             renew_window: offer.renew_terms.renew_window,
             max_fee: offer.renew_terms.max_fee,
             address: offer.instance.address().encode(),
@@ -296,47 +316,20 @@ impl Service {
         stored.coin = Some(coin.to_string());
         self.store.put_offer(&stored).await?;
 
-        let reusable = self.store.latest_quote(&asset, epoch).await?.filter(|q| {
-            let p = Price {
-                rate_num: q.quote.rate_num,
-                rate_den: q.quote.rate_den,
-                min_fill: q.quote.min_fill,
-            };
-            p == o.price && !self.due(q.quote.expiry)
-        });
-        let live = match reusable {
-            Some(q) => {
-                log(format!(
-                    "offer {asset}: reusing the stored quote until {}",
-                    q.quote.expiry
-                ));
-                Live {
-                    asset: o.asset,
-                    offer,
-                    quote: q.quote,
-                    message: q.message,
-                    signature: q.signature,
-                }
-            }
-            None => self.sign(o.asset, offer, o.price).await?,
-        };
-        Ok((live, resumed))
+        Ok((offer, resumed))
     }
 
     async fn fund(&self, o: &OfferConfig, offer: &Offer) -> Result<OutPoint> {
-        let coins = loop {
-            match self
-                .maker
-                .wait_funded(&self.indexer, o.sats, o.asset, o.units, FUNDING_LOG_EVERY)
-                .await
-            {
-                Ok(coins) => break coins,
-                Err(e) => log(format!(
-                    "waiting for funds at {}: {e}",
-                    self.maker.address().encode()
-                )),
-            }
+        // Once tracking a position, never let an unfunded offer stall reconciliation.
+        let timeout = if self.tracked.is_empty() {
+            FUNDING_LOG_EVERY
+        } else {
+            Duration::ZERO
         };
+        let coins = self
+            .maker
+            .wait_funded(&self.indexer, o.sats, o.asset, o.units, timeout)
+            .await?;
         let coin = self
             .maker
             .fund(
@@ -385,6 +378,7 @@ impl Service {
             min_fill: price.min_fill,
             expiry: (now_secs() + self.config.quote_ttl_secs).max(previous + 1),
         };
+        self.store.can_quote().await?;
         let (message, signature) = self.maker.sign(&offer, &quote)?;
         let live = Live {
             asset,
@@ -404,6 +398,7 @@ impl Service {
     }
 
     async fn submit(&self, live: &Live) -> Result<()> {
+        self.store.can_quote().await?;
         match self.striker.submit(&live.submission()).await? {
             Response::Ok(b) => {
                 self.store.accepted(&live.row()).await?;
@@ -420,74 +415,128 @@ impl Service {
         }
     }
 
-    /// Re-signs quotes that are due or re-priced, and re-submits offers Striker does not show.
+    /// Always run every observer. One missing link stops new quotes, not recovery of other fills.
     async fn tick(&mut self) -> Result<()> {
-        match Config::load(&self.config_path) {
-            Ok(c) => self.config = c,
-            Err(e) => log(format!("config not reloaded: {e}")),
+        let mut complete = true;
+        for t in &mut self.tracked {
+            if let Err(e) = t.reconcile(&self.store, &self.client, &self.indexer).await {
+                log(format!("offer {} reconciliation: {e}", t.asset));
+                complete = false;
+            }
         }
-        for i in 0..self.live.len() {
-            let Some(live) = self.live.get(i) else { break };
-            let asset = live.asset;
-            let configured = self.config.offers.iter().find(|o| o.asset == asset);
-            let price = configured.map(|o| o.price).unwrap_or(live.price());
-            if self.due(live.quote.expiry) || price != live.price() {
-                let next = self.sign(asset, live.offer.clone(), price).await?;
-                self.submit(&next).await?;
+        self.store.can_quote().await?;
+        if !complete {
+            return Err(Error::msg("incomplete offer history"));
+        }
+        for i in 0..self.tracked.len() {
+            let t = &self.tracked[i];
+            let asset = t.asset;
+            let Some(o) = self.config.offers.iter().find(|o| o.asset == asset) else {
+                continue;
+            };
+            let row = self
+                .store
+                .offer(&asset.to_string())
+                .await?
+                .context("missing offer")?;
+            if row.units < o.price.min_fill {
+                continue;
+            }
+            let latest = self
+                .store
+                .latest_quote(&row.asset, row.epoch)
+                .await?
+                .map(|q| Live {
+                    asset,
+                    offer: t.offer.clone(),
+                    quote: q.quote,
+                    message: q.message,
+                    signature: q.signature,
+                });
+            let (live, signed) = match latest {
+                Some(live) if live.price() == o.price && !self.due(live.quote.expiry) => {
+                    if live.quote.expiry <= now_secs()
+                        || (t.announced && self.listed(&live).await?)
+                    {
+                        continue;
+                    }
+                    (live, false)
+                }
+                _ => (self.sign(asset, t.offer.clone(), o.price).await?, true),
+            };
+            self.submit(&live).await?;
+            if !t.announced {
+                emit(
+                    "resting",
+                    json!({
+                        "asset": row.asset,
+                        "pubkey": live.offer.quote_terms.maker.to_string(),
+                        "epoch": row.epoch.to_string(),
+                        "striker": row.striker,
+                        "renewWindow": row.renew_window.to_string(),
+                        "maxFee": row.max_fee.to_string(),
+                        "offerAddress": row.address,
+                        "expiry": live.quote.expiry.to_string(),
+                        "resumed": t.resumed,
+                    }),
+                );
+                self.tracked[i].announced = true;
+            } else if signed {
                 emit(
                     "quote",
                     json!({
-                        "asset": asset.to_string(),
-                        "rate": { "num": price.rate_num.to_string(), "den": price.rate_den.to_string() },
-                        "expiry": next.quote.expiry.to_string(),
+                        "asset": row.asset,
+                        "rate": { "num": o.price.rate_num.to_string(), "den": o.price.rate_den.to_string() },
+                        "expiry": live.quote.expiry.to_string(),
                     }),
                 );
-                self.live[i] = next;
-                continue;
-            }
-            match self.listed(live).await? {
-                None => {
-                    // Also while Striker renews the offer: it is out of the book until the
-                    // batch ends, and Striker takes the same quote again as a no-op.
-                    log(format!(
-                        "offer {asset} missing from Striker's book: re-submitting"
-                    ));
-                    self.submit(live).await?;
-                }
-                Some(coin) => self.track_coin(&asset.to_string(), coin).await?,
             }
         }
         Ok(())
     }
 
-    /// Records the coin Striker's book shows for the offer: fills and renewals move it.
-    async fn track_coin(&self, asset: &str, coin: String) -> Result<()> {
-        let Some(mut row) = self.store.offer(asset).await? else {
-            return Ok(());
-        };
-        if row.coin.as_deref() == Some(coin.as_str()) {
-            return Ok(());
-        }
-        log(format!(
-            "offer {asset} now rests on {coin} (was {})",
-            row.coin.as_deref().unwrap_or("none")
-        ));
-        row.coin = Some(coin);
-        self.store.put_offer(&row).await
-    }
-
-    /// The coin Striker's book shows for this offer with its current quote, if it does.
-    async fn listed(&self, live: &Live) -> Result<Option<String>> {
+    /// The book only tells us whether to resubmit. It never moves a balance.
+    async fn listed(&self, live: &Live) -> Result<bool> {
         let book = self.striker.book(&live.asset.to_string()).await?;
         let t = &live.offer.quote_terms;
         let (maker, epoch) = (t.maker.to_string(), t.epoch.to_string());
         let sig = hex::encode(live.signature.serialize());
-        Ok(book
-            .offers
-            .iter()
-            .find(|o| {
-                o.maker == maker && o.epoch == epoch && o.quotes.iter().any(|q| q.signature == sig)
-            })
-            .map(|o| format!("{}:{}", o.coin.txid, o.coin.vout)))
+        Ok(book.offers.iter().any(|o| {
+            o.maker == maker && o.epoch == epoch && o.quotes.iter().any(|q| q.signature == sig)
+        }))
+    }
+}
+
+impl Tracked {
+    async fn reconcile(
+        &mut self,
+        store: &Store,
+        client: &ark_grpc::Client,
+        indexer: &Indexer,
+    ) -> Result<()> {
+        let asset = self.asset.to_string();
+        let offer = hex::encode(self.offer.instance.script_pubkey().as_bytes());
+        if store.needs_anchor(&asset).await? {
+            let row = store.offer(&asset).await?.context("missing legacy offer")?;
+            let coin = verified::funding_coin(client, &self.offer, self.asset, &row).await?;
+            store.anchor(&asset, coin).await?;
+        }
+        loop {
+            let row = store
+                .offer(&asset)
+                .await?
+                .context("missing tracked offer")?;
+            let Some(change) =
+                verified::observe(store, client, indexer, &self.offer, self.asset, &row).await?
+            else {
+                self.waiting = None;
+                return Ok(());
+            };
+            // Give replay a poll to arrive before recovering a completely unreported hop.
+            let previous = self.waiting.replace(change.old);
+            store
+                .record(&offer, &row, &change, previous == Some(change.old))
+                .await?;
+        }
     }
 }

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT asset FROM offers WHERE state = 'resting'",
+  "describe": {
+    "columns": [
+      {
+        "name": "asset",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "offers",
+            "name": "asset"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a68007e1cb953a9cb9b0b4472f28f18cc99e2fc24836669fe4f275647036c1d3"
+}

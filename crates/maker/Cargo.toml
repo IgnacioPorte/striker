@@ -9,6 +9,8 @@ description = "A Striker maker: rests liquidity in offer covenants (contracts/of
 ark-core.workspace = true
 ark-grpc.workspace = true
 bitcoin = { version = "=0.32.102", features = ["base64", "rand-std"] }
+# Same WebSocket client and stream traits as Striker, for offer reports.
+futures = "=0.3.34"
 hex = "=0.4.3"
 # Plain HTTP/1.1 to Striker's API. hyper, hyper-util and http-body-util are already in the tree
 # (axum, tonic); the maker only enables hyper's client.
@@ -22,6 +24,7 @@ sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-toki
 striker-common = { path = "../common" }
 striker-contracts = { path = "../contracts" }
 tokio = { version = "=1.54.1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-tungstenite = { version = "=0.29.0", default-features = false, features = ["connect"] }
 
 [lints]
 workspace = true

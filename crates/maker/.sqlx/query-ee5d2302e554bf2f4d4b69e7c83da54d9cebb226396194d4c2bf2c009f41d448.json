@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT dispute AS \"reason!: String\" FROM offer_reports WHERE dispute IS NOT NULL\n               UNION ALL SELECT 'trade pending reconciliation' FROM pending_trades\n               UNION ALL SELECT 'renewal pending reconciliation' FROM offer_reports r\n               WHERE trade_id IS NULL AND NOT EXISTS\n                 (SELECT 1 FROM renewals m WHERE m.old_coin=r.old_coin AND m.offer_id=r.offer_id)\n               LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "reason!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "offer_reports",
+            "name": "dispute"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ee5d2302e554bf2f4d4b69e7c83da54d9cebb226396194d4c2bf2c009f41d448"
+}

@@ -5,6 +5,8 @@
 //! Queries are checked at compile time against `.sqlx/` (offline data, committed); regenerate it
 //! after changing a query or migration (crates/maker/README.md).
 
+mod accounting;
+
 use crate::SIDE;
 use bitcoin::secp256k1::schnorr;
 use bitcoin::XOnlyPublicKey;
@@ -19,6 +21,7 @@ use striker_common::Error;
 use striker_common::Result;
 use striker_contracts::offer::Quote;
 
+#[derive(Clone)]
 pub struct Store {
     pool: SqlitePool,
 }
@@ -245,12 +248,26 @@ impl Store {
 
     /// The newest quote signed for this offer, if any.
     pub async fn latest_quote(&self, asset: &str, epoch: u64) -> Result<Option<QuoteRow>> {
+        self.quote(asset, epoch, None).await
+    }
+
+    /// A signature can be used even if the rest reply was lost. Never substitute today's price.
+    pub(crate) async fn quote(
+        &self,
+        asset: &str,
+        epoch: u64,
+        signature: Option<&[u8]>,
+    ) -> Result<Option<QuoteRow>> {
         let epoch = int(epoch, "epoch")?;
+        let signature = signature.map(hex::encode);
         let row = sqlx::query!(
             r#"SELECT rate_num, rate_den, floor, min_fill, expiry, message, signature
-               FROM quotes WHERE asset = ? AND epoch = ? ORDER BY id DESC LIMIT 1"#,
+               FROM quotes WHERE asset = ? AND epoch = ? AND (? IS NULL OR signature = ?)
+               ORDER BY id DESC LIMIT 1"#,
             asset,
-            epoch
+            epoch,
+            signature,
+            signature
         )
         .fetch_optional(&self.pool)
         .await
@@ -310,6 +327,90 @@ mod tests {
             let _ = std::fs::remove_file(format!("{}{suffix}", p.display()));
         }
         p
+    }
+
+    #[tokio::test]
+    async fn renewal_fee_is_not_exposure_and_late_reports_cannot_rewrite_it() {
+        use crate::verified::Movement;
+        use crate::verified::Spend;
+        use bitcoin::OutPoint;
+        use striker_common::wire::CoinRef;
+        use striker_common::wire::Event;
+        use striker_common::wire::RenewalEvent;
+
+        let path = temp_db("renewal");
+        let old = OutPoint::new("11".repeat(32).parse().expect("txid"), 1);
+        let new = OutPoint::new("22".repeat(32).parse().expect("txid"), 2);
+        let offer = OfferRow {
+            asset: "aa".into(),
+            epoch: 0,
+            striker: "02bb".into(),
+            renew_window: 43_200,
+            max_fee: 1000,
+            address: "tark1x".into(),
+            sats: 100_000,
+            units: 5,
+            state: OfferState::Resting,
+            coin: Some(old.to_string()),
+        };
+        let commitment = "33".repeat(32).parse().expect("txid");
+        let movement = Movement {
+            old,
+            new,
+            remaining_sats: 99_980,
+            remaining_units: 5,
+            spend: Spend::Renewal {
+                commitment,
+                fee: 20,
+            },
+        };
+        let coin = |p: OutPoint| CoinRef {
+            txid: p.txid.to_string(),
+            vout: p.vout,
+        };
+        let report = |cursor, fee: &str| {
+            Event::Renewal(RenewalEvent {
+                offer_id: "offer".into(),
+                cursor,
+                time: 1,
+                old_coin: coin(old),
+                new_coin: coin(new),
+                fee: fee.into(),
+                txid: commitment.to_string(),
+            })
+        };
+        {
+            let store = Store::open(&path).await.expect("open");
+            store.put_offer(&offer).await.expect("put");
+            store
+                .record("offer", &offer, &movement, true)
+                .await
+                .expect("unreported renewal");
+            assert_eq!(store.cursor("offer").await.expect("cursor"), 0);
+            store
+                .remember(&report(8, "20"))
+                .await
+                .expect("matching replay");
+            store.can_quote().await.expect("no exposure");
+            assert!(store.remember(&report(10, "22")).await.is_err());
+            store
+                .remember(&report(12, "20"))
+                .await
+                .expect("another matching report");
+        }
+        let store = Store::open(&path).await.expect("reopen");
+        assert_eq!(store.cursor("offer").await.expect("cursor"), 12);
+        assert_eq!(store.cursor("another").await.expect("cursor"), 0);
+        assert!(store
+            .can_quote()
+            .await
+            .expect_err("sticky dispute")
+            .to_string()
+            .contains("DISPUTED"));
+        let current = store.offer("aa").await.expect("read").expect("offer");
+        assert_eq!(current.sats, 99_980);
+        assert_eq!(current.units, 5);
+        assert_eq!(current.coin, Some(new.to_string()));
     }
 
     #[tokio::test]

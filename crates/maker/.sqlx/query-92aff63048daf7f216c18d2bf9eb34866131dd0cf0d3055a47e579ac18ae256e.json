@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT MAX(cursor) FROM offer_reports WHERE offer_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "MAX(cursor)",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "92aff63048daf7f216c18d2bf9eb34866131dd0cf0d3055a47e579ac18ae256e"
+}
