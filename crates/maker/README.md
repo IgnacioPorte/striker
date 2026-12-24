@@ -116,9 +116,12 @@ SQLite through sqlx, schema in [migrations/](./migrations), applied at start:
   sales (stable public trade ID, quote row, actual sats and units) from batch fees. Both include
   remaining balances and immutable first `verified_at_ms` (Unix milliseconds).
 
-On upgrade, an older store's book pointer may already be ahead of its funding balances. The
-maker first locates the unique original funding output in arkd's script history using the stored
-amounts. If that cannot be established, it does not guess a starting point.
+On upgrade, neither the old book pointer nor the stored balances prove funding: a legacy
+restart could overwrite the balances from config. The maker looks for a unique funding output
+in arkd's history, excluding transactions that spent an earlier offer coin and requiring a
+spend from the maker wallet. It restores that outpoint and both indexed amounts together, then
+verifies each subsequent movement as usual. Missing or ambiguous funding evidence stops quoting
+until the maker can establish the starting point.
 
 Queries are checked at compile time against the offline data in [.sqlx/](./.sqlx), committed, so
 `cargo clippy` and `cargo test` need no database. After changing a query or a migration,

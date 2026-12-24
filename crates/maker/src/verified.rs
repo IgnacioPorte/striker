@@ -8,14 +8,17 @@ use ark_core::asset::AssetId;
 use ark_core::introspector::packet;
 use ark_core::server::ChainedTxType;
 use ark_core::server::GetVtxosRequest;
+use ark_core::ArkAddress;
 use bitcoin::psbt::Psbt;
 use bitcoin::secp256k1::Message;
 use bitcoin::secp256k1::Secp256k1;
 use bitcoin::taproot::LeafVersion;
 use bitcoin::taproot::TapLeafHash;
 use bitcoin::OutPoint;
+use bitcoin::Script;
 use bitcoin::Txid;
 use bitcoin::Witness;
+use std::collections::HashSet;
 use striker_common::ark;
 use striker_common::error::Context;
 use striker_common::indexer::Coin;
@@ -58,8 +61,11 @@ fn units(coin: &Coin, asset: AssetId) -> Result<u64> {
 }
 
 /// Include spent outputs: the next coin need not still be the head of the chain.
-async fn history(client: &ark_grpc::Client, offer: &Offer) -> Result<Vec<Coin>> {
-    let request = GetVtxosRequest::new_for_addresses(std::iter::once(offer.instance.address()));
+async fn history(
+    client: &ark_grpc::Client,
+    addresses: impl IntoIterator<Item = ArkAddress>,
+) -> Result<Vec<Coin>> {
+    let request = GetVtxosRequest::new_for_addresses(addresses.into_iter());
     let response = client.list_vtxos(request).await.context("offer history")?;
     if response.page.is_some_and(|page| page.total > 1) {
         return Err(Error::msg("incomplete offer history"));
@@ -67,27 +73,60 @@ async fn history(client: &ark_grpc::Client, offer: &Offer) -> Result<Vec<Coin>> 
     Ok(response.vtxos)
 }
 
-/// Pre-accounting stores followed the book, but retained the funding amounts, not the
-/// remaining balance. Replay from the unique funding output, never from that book pointer.
+pub(crate) struct Funding {
+    pub coin: OutPoint,
+    pub sats: u64,
+    pub units: u64,
+}
+
+/// Legacy makers copied the book pointer and rewrote both amounts from config on restart.
+/// Restore all three fields from arkd, independently of any of those stored values.
 pub(crate) async fn funding_coin(
     client: &ark_grpc::Client,
     offer: &Offer,
     asset: AssetId,
-    row: &OfferRow,
-) -> Result<OutPoint> {
-    let coins = history(client, offer).await?;
-    let mut matches = coins.iter().filter(|c| {
-        c.script == offer.instance.script_pubkey()
+    wallet: ArkAddress,
+) -> Result<Funding> {
+    let coins = history(client, [offer.instance.address(), wallet]).await?;
+    let root = funding_root(
+        &coins,
+        &offer.instance.script_pubkey(),
+        &wallet.to_p2tr_script_pubkey(),
+    )?;
+    Ok(Funding {
+        coin: root.outpoint,
+        sats: root.amount.to_sat(),
+        units: units(root, asset)?,
+    })
+}
+
+fn funding_root<'a>(coins: &'a [Coin], offer: &Script, wallet: &Script) -> Result<&'a Coin> {
+    // Fill change can also be preconfirmed output zero. Its creating Ark transaction
+    // spends an earlier offer coin, including when that coin was a batch renewal.
+    let spends: HashSet<_> = coins
+        .iter()
+        .filter(|c| c.script.as_script() == offer)
+        .filter_map(|c| c.ark_txid)
+        .collect();
+    let mut roots = coins.iter().filter(|c| {
+        c.script.as_script() == offer
             && c.outpoint.vout == 0
             && c.is_preconfirmed
-            && c.amount.to_sat() == row.sats
-            && units(c, asset).ok() == Some(row.units)
+            && !spends.contains(&c.outpoint.txid)
     });
-    let first = matches.next().context("missing original funding coin")?;
-    if matches.next().is_some() {
+    let root = roots.next().context("missing original funding coin")?;
+    if roots.next().is_some() {
         return Err(Error::msg("ambiguous original funding coin"));
     }
-    Ok(first.outpoint)
+    // Absence of a predecessor alone isn't evidence of funding if history is missing.
+    if !coins.iter().any(|c| {
+        c.script.as_script() == wallet && c.is_spent && c.ark_txid == Some(root.outpoint.txid)
+    }) {
+        return Err(Error::msg(
+            "missing maker wallet spend for original funding",
+        ));
+    }
+    Ok(root)
 }
 
 /// None means the exact stored position was found unspent. Missing evidence is an error:
@@ -209,7 +248,7 @@ pub(crate) async fn observe(
             }))
         }
         (None, Some(commitment)) => {
-            let coins = history(client, offer).await?;
+            let coins = history(client, [offer.instance.address()]).await?;
             let mut leaves = coins.iter().filter(|c| {
                 c.script == prev.script
                     && !c.is_preconfirmed
@@ -309,6 +348,45 @@ async fn verify_quote(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bitcoin::hashes::Hash;
+    use bitcoin::Amount;
+    use bitcoin::ScriptBuf;
+
+    #[test]
+    fn only_a_unique_wallet_funded_root_can_start_legacy_replay() {
+        let offer = ScriptBuf::from_bytes(vec![1]);
+        let wallet = ScriptBuf::from_bytes(vec![2]);
+        let txid = |id| Txid::from_byte_array([id; 32]);
+        let coin = |id, script: &ScriptBuf, spender: Option<u8>| Coin {
+            outpoint: OutPoint::new(txid(id), 0),
+            script: script.clone(),
+            amount: Amount::from_sat(100_000),
+            assets: vec![],
+            created_at: 1,
+            expires_at: 100,
+            is_preconfirmed: true,
+            is_swept: false,
+            is_unrolled: false,
+            is_spent: spender.is_some(),
+            spent_by: spender.map(|n| txid(n + 10)),
+            ark_txid: spender.map(txid),
+            commitment_txids: vec![],
+            settled_by: None,
+            depth: 1,
+        };
+        // Same output index and creation time, newest first. Neither implies funding.
+        let mut history = vec![
+            coin(3, &offer, None),
+            coin(2, &offer, Some(3)),
+            coin(1, &wallet, Some(2)),
+        ];
+        let root = funding_root(&history, &offer, &wallet).expect("wallet-funded offer");
+        assert_eq!(root.outpoint.txid, txid(2));
+        assert!(funding_root(&history[..1], &offer, &wallet).is_err()); // change alone
+        assert!(funding_root(&history[..2], &offer, &wallet).is_err()); // missing wallet input
+        history.push(coin(4, &offer, None));
+        assert!(funding_root(&history, &offer, &wallet).is_err()); // ambiguous roots
+    }
 
     #[test]
     fn compare_actual_deltas_to_the_original_terms() {

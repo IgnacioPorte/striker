@@ -22,6 +22,7 @@ use crate::wallet::Maker;
 use crate::SIDE;
 use ark_core::asset::AssetId;
 use ark_core::server::Info;
+use ark_core::ArkAddress;
 use bitcoin::secp256k1::schnorr;
 use bitcoin::secp256k1::PublicKey;
 use bitcoin::OutPoint;
@@ -418,8 +419,12 @@ impl Service {
     /// Always run every observer. One missing link stops new quotes, not recovery of other fills.
     async fn tick(&mut self) -> Result<()> {
         let mut complete = true;
+        let wallet = self.maker.address();
         for t in &mut self.tracked {
-            if let Err(e) = t.reconcile(&self.store, &self.client, &self.indexer).await {
+            if let Err(e) = t
+                .reconcile(&self.store, &self.client, &self.indexer, wallet)
+                .await
+            {
                 log(format!("offer {} reconciliation: {e}", t.asset));
                 complete = false;
             }
@@ -513,13 +518,13 @@ impl Tracked {
         store: &Store,
         client: &ark_grpc::Client,
         indexer: &Indexer,
+        wallet: ArkAddress,
     ) -> Result<()> {
         let asset = self.asset.to_string();
         let offer = hex::encode(self.offer.instance.script_pubkey().as_bytes());
         if store.needs_anchor(&asset).await? {
-            let row = store.offer(&asset).await?.context("missing legacy offer")?;
-            let coin = verified::funding_coin(client, &self.offer, self.asset, &row).await?;
-            store.anchor(&asset, coin).await?;
+            let funding = verified::funding_coin(client, &self.offer, self.asset, wallet).await?;
+            store.anchor(&asset, funding).await?;
         }
         loop {
             let row = store

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE offers SET coin = ?, sats = ?, units = ?, needs_anchor = 0\n             WHERE asset = ? AND needs_anchor = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "22ff10f6afe3c8e0d038ff9f71f0c8f6b013e86f0603595c2175ef963d3ca904"
+}

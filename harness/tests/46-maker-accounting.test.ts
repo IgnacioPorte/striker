@@ -26,6 +26,7 @@ import {
   waitFor,
 } from '../env.js';
 import { holdFinalize } from '../finalize.js';
+import { jsonProcess } from '../process.js';
 import { launch } from '../sut.js';
 
 async function settledReports(client: StrikerClient, offerAddress: string, count: number) {
@@ -105,7 +106,7 @@ async function relay(t: TestContext, api: string) {
 async function fixture(
   t: TestContext,
   units: bigint,
-  timing: MakerTiming & { delaySettlement?: boolean; renew?: boolean } = {},
+  timing: MakerTiming & { delaySettlement?: boolean; renew?: boolean; legacyBin?: string } = {},
 ) {
   const env = await connect();
   t.after(disposeWallets);
@@ -139,7 +140,11 @@ async function fixture(
   const api = s.api;
   const offer = { assetId: asset.assetId, rate: { num: 1n, den: 100_000n }, sats: 100_000n, units };
   const files = { dir, secret: freshSecret() };
-  m = startMaker(writeMakerConfig(env, files, api, offer, timing));
+  const startOriginal = () => {
+    const path = writeMakerConfig(env, files, api, offer, timing);
+    return timing.legacyBin ? jsonProcess(timing.legacyBin, [path], { label: 'legacy maker' }) : startMaker(path);
+  };
+  m = startOriginal();
   const wallet = await m.next('wallet');
   await fund(env, wallet.address, offer.sats + 20_000n, { issuer: asset, units: offer.units });
   const resting = await m.next('resting');
@@ -157,6 +162,13 @@ async function fixture(
     before,
     db,
     stop: async () => m?.stop(),
+    async restartWithBalances(sats: bigint, units: bigint) {
+      await m?.stop();
+      offer.sats = sats;
+      offer.units = units;
+      m = startOriginal();
+      return m.next('resting');
+    },
     async restart(makerApi = api, reprice = false) {
       await m?.stop();
       const rate = reprice ? { num: 95n, den: 10_000_000n } : offer.rate;
@@ -223,6 +235,64 @@ test('standalone regtest maker records one indexer-verified partial fill', { tim
       remainingSats: String(next.value),
       remainingUnits: String(assetOf(next, asset.assetId)),
     }),
+  );
+});
+
+const legacyBin = process.env.STRIKER_LEGACY_MAKER_BIN;
+test('legacy restart with remaining balances: recover the original fill before repricing without reports', {
+  timeout: 90_000,
+  skip: !legacyBin && 'set STRIKER_LEGACY_MAKER_BIN to the pre-accounting maker',
+}, async t => {
+  const f = await fixture(t, 10_000_000_000n, { legacyBin });
+  const purchase = await f.buy(50_000n);
+  const [report] = await settledReports(f.client, f.resting.offerAddress, 1);
+  const [change] = await coinsAt(f.env, f.resting.offerAddress);
+  assert.ok(report && change && change.txid === purchase.arkTxid);
+  assert.equal(change.vout, 0);
+  const sats = BigInt(change.value);
+  const units = assetOf(change, f.asset.assetId);
+  const resumed = await f.restartWithBalances(sats, units);
+  assert.ok(resumed.resumed && resumed.offerAddress === f.resting.offerAddress);
+  await f.stop();
+  const position = () => f.db.prepare('SELECT coin, sats, units FROM offers').get()!;
+  const legacy = position();
+  assert.equal(legacy.coin, `${change.txid}:0`);
+  assert.equal(legacy.sats, Number(sats));
+  assert.equal(legacy.units, Number(units));
+  const versions = f.db.prepare('SELECT version FROM _sqlx_migrations ORDER BY version').all();
+  assert.deepEqual(versions.map(r => r.version), [1, 2]);
+
+  const feed = await relay(t, f.api);
+  const upgraded = await f.restart(feed.url, true);
+  await upgraded.next('resting', () => true, 10_000);
+  await f.stop();
+  assert.equal(f.db.prepare('SELECT * FROM offer_reports').get(), undefined);
+  const fills = f.db.prepare('SELECT * FROM verified_trades');
+  const rows = fills.all();
+  assert.equal(rows.length, 1, 'change must not be mistaken for funding');
+  const row = rows[0]!;
+  assert.equal(row.trade_id, report.tradeId);
+  assert.equal(row.old_coin, `${f.before.coin.txid}:${f.before.coin.vout}`);
+  assert.equal(row.new_coin, legacy.coin);
+  assert.equal(row.sats, Number(sats - 100_000n));
+  assert.equal(row.units, Number(purchase.received));
+  assert.equal(row.remaining_sats, legacy.sats);
+  assert.equal(row.remaining_units, legacy.units);
+  assert.equal(row.quote_id, 1);
+  assert.equal(f.db.prepare('SELECT id FROM quotes WHERE accepted = 1').all().length, 2);
+  assert.deepEqual(position(), legacy);
+
+  await f.restart(f.api, true);
+  await waitFor(
+    async () => f.db.prepare('SELECT cursor FROM trades').get()?.cursor === report.cursor || undefined,
+    'late settlement',
+  );
+  await f.stop();
+  assert.deepEqual(fills.all(), rows);
+  assert.equal(f.db.prepare('SELECT * FROM pending_trades').get(), undefined);
+  assert.deepEqual(position(), legacy);
+  t.diagnostic(
+    `${report.tradeId}: recovered ${row.sats} sats / ${row.units} units before replay, unchanged at ${report.cursor}`,
   );
 });
 

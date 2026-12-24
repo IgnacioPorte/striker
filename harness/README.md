@@ -17,6 +17,11 @@ node --conditions=striker-source --import tsx --test harness/tests/40-taker-b.te
 (cd harness/actors/taker-a && node gen-contracts.mjs)              # after bumping @arkade-os/swap: refresh their deposit contract
 ```
 
+To include the legacy upgrade regression in 46, set `STRIKER_LEGACY_MAKER_BIN` to the absolute
+path of a `striker-maker` built before accounting (e.g. `acc1729`). Only that test starts the old
+binary. It restarts it with the post-fill balances, then runs the current maker on the same store
+without the reporting feed and finally reconnects for replay.
+
 ## Pieces
 
 | File                                     | What                                                                                                                                                                                                                           |

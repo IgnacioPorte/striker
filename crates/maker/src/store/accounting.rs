@@ -6,6 +6,7 @@ use super::now;
 use super::uint;
 use super::OfferRow;
 use super::Store;
+use crate::verified::Funding;
 use crate::verified::Movement;
 use crate::verified::Spend;
 use crate::SIDE;
@@ -47,11 +48,16 @@ impl Store {
         )
     }
 
-    pub(crate) async fn anchor(&self, asset: &str, coin: OutPoint) -> Result<()> {
-        let coin = coin.to_string();
+    pub(crate) async fn anchor(&self, asset: &str, funding: Funding) -> Result<()> {
+        let coin = funding.coin.to_string();
+        let sats = int(funding.sats, "funding sats")?;
+        let units = int(funding.units, "funding units")?;
         sqlx::query!(
-            "UPDATE offers SET coin = ?, needs_anchor = 0 WHERE asset = ? AND needs_anchor = 1",
+            "UPDATE offers SET coin = ?, sats = ?, units = ?, needs_anchor = 0
+             WHERE asset = ? AND needs_anchor = 1",
             coin,
+            sats,
+            units,
             asset
         )
         .execute(&self.pool)
