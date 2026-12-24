@@ -24,15 +24,28 @@ export interface MakerFiles {
   secret: Uint8Array;
 }
 
+export interface MakerTiming {
+  pollSecs?: number;
+  quoteTtlSecs?: number;
+  refreshQuotes?: boolean;
+}
+
 /** Writes (or rewrites: the running maker re-reads it) the maker's config file. */
-export function writeMakerConfig(env: Env, files: MakerFiles, strikerUrl: string, offer: MakerOffer) {
+export function writeMakerConfig(
+  env: Env,
+  files: MakerFiles,
+  strikerUrl: string,
+  offer: MakerOffer,
+  timing: MakerTiming = {},
+) {
   const config = {
     arkUrl: env.arkUrl,
     strikerUrl,
     secretHex: hex(files.secret),
     db: 'maker.sqlite',
-    quoteTtlSecs: 3_600,
-    pollSecs: 1,
+    quoteTtlSecs: timing.quoteTtlSecs ?? 3_600,
+    pollSecs: timing.pollSecs ?? 1,
+    refreshQuotes: timing.refreshQuotes,
     offers: [{
       assetId: offer.assetId,
       rate: { num: String(offer.rate.num), den: String(offer.rate.den) },

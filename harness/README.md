@@ -87,6 +87,10 @@ and a launch with the same `databaseUrl` and Striker key (80).
 | A taker that never signs is dropped; the round settles without it                                              | passes                                      |
 | **45 Maker** (`striker-maker` against the API, `POST /v1/offers`)                                              |                                             |
 | A restarted maker resumes its offer from its store (new Striker, empty wallet); a new price is re-signed       | passes                                      |
+| **46 Maker accounting** (ordinary maker, read-only SQLite assertions and an independent indexer)               |                                             |
+| Partial fill; restart between submission and settlement; delayed evidence and timeout without the book         | passes                                      |
+| Inconsistent synthetic report stops quoting across restart; a failed attempt cannot hide a later sale          | passes                                      |
+| Two missed fills under an unacknowledged quote; offline renewal fee, depletion and late replay                 | passes                                      |
 | **50 Failures** (Taker A as a bare RFQ client, `actors/rfq.ts`, so it can misfund deposits)                    |                                             |
 | An RFQ beyond the liquidity is refused; a live quote reserves its units; control: a bare deposit settles       | passes                                      |
 | A deposit funded after `valid_until` is not filled; its reservation is released                                | passes                                      |
